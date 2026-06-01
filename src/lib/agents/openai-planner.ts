@@ -46,11 +46,13 @@ function getOpenAIClient(): OpenAI {
 export async function generateProjectDesignPlan(
   projectTitle: string,
   projectDescription: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   projectSnapshot: any
 ): Promise<GenerationResult> {
   const openai = getOpenAIClient();
   const activeModel = process.env.OPENAI_MODEL || "gpt-4o";
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let currentPlanJson: any = null;
   let iterations = 0;
   const maxIterations = 3;

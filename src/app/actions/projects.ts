@@ -4,6 +4,8 @@ import { createClient } from "@/utils/supabase/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { buildProjectSnapshot } from "@/lib/snapshot-helper";
+import fs from "fs";
+import path from "path";
 
 function mapProjectType(type: string | null | undefined): string {
   if (!type) return "other";
@@ -118,6 +120,7 @@ export async function createProject(formData: FormData) {
   }
 
   // Create JSON snapshot and history record according to requested schema
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let projectJson: any = {};
   try {
     projectJson = await buildProjectSnapshot(project.id);
@@ -125,8 +128,6 @@ export async function createProject(formData: FormData) {
     console.error("Failed to build project snapshot, using safe blueprint fallback", err);
     // Robust Fallback: Load the full blueprint structure so we don't lose team, architecture, etc.
     try {
-      const fs = require("fs");
-      const path = require("path");
       const blueprintPath = path.join(process.cwd(), "project-blueprint.json");
       const blueprint = JSON.parse(fs.readFileSync(blueprintPath, "utf8"));
       blueprint.project = {

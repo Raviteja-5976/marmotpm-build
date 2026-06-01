@@ -5,6 +5,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { buildProjectSnapshot } from "@/lib/snapshot-helper";
 import { generateProjectDesignPlan } from "@/lib/agents/openai-planner";
+import OpenAI from "openai";
 
 // Service client to bypass RLS policies and ensure robust nested task creation
 const getAdminClient = () => {
@@ -42,6 +43,7 @@ export async function generateDesignTasksAction(projectId: string) {
     }
 
     // 3. Build current snapshot to serve as the template baseline
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let currentSnapshot: any = {};
     try {
       currentSnapshot = await buildProjectSnapshot(projectId);
