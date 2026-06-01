@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import SidebarUser from "@/components/SidebarUser";
 import { createTaskAction, createSubtaskAction, updateTaskAction, deleteTaskAction } from "@/app/actions/tasks";
+import { parseDescription, formatDescriptionToText } from "@/lib/description-helper";
 
 interface Project {
   id: string;
@@ -154,7 +155,7 @@ export default function MilestoneTasksClient({
 
   const openEditTaskModal = (task: Task) => {
     setTitle(task.title);
-    setDescription(task.description || "");
+    setDescription(formatDescriptionToText(task.description));
     setPriority(task.priority);
     setStatus(task.status);
     setDeadline(task.deadline ? new Date(task.deadline).toISOString().split("T")[0] : "");
@@ -588,9 +589,17 @@ export default function MilestoneTasksClient({
               <Info className="w-4.5 h-4.5" />
               Milestone Goal & Scope
             </div>
-            <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
-              {milestone.description || "No specific goal description set for this milestone."}
-            </p>
+            <div className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
+              {parseDescription(milestone.description).length > 0 ? (
+                <ul className="list-disc pl-5 space-y-1.5">
+                  {parseDescription(milestone.description).map((point, index) => (
+                    <li key={index} className="text-sm">{point}</li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="italic text-muted-foreground/75">No specific goal description set for this milestone.</span>
+              )}
+            </div>
           </div>
 
           {/* Tasks Grid */}
@@ -694,7 +703,15 @@ export default function MilestoneTasksClient({
                             Description
                           </div>
                           <div className="bg-muted/10 border border-border/80 rounded-2xl p-4 text-sm text-muted-foreground leading-relaxed min-h-[100px] whitespace-pre-wrap">
-                            {task.description || "No description provided."}
+                            {parseDescription(task.description).length > 0 ? (
+                              <ul className="list-disc pl-5 space-y-1.5">
+                                {parseDescription(task.description).map((point, index) => (
+                                  <li key={index}>{point}</li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="italic text-muted-foreground/75">No description provided.</span>
+                            )}
                           </div>
                         </div>
 
@@ -810,7 +827,15 @@ export default function MilestoneTasksClient({
                       {activeTask.title}
                     </h2>
                     <div className="bg-muted/10 border border-border p-4 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
-                      {activeTask.description || "No detailed description provided."}
+                      {parseDescription(activeTask.description).length > 0 ? (
+                        <ul className="list-disc pl-5 space-y-1.5">
+                          {parseDescription(activeTask.description).map((point, index) => (
+                            <li key={index}>{point}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <span className="italic text-muted-foreground/75">No detailed description provided.</span>
+                      )}
                     </div>
 
                     {/* Media display list for Task */}
@@ -930,9 +955,13 @@ export default function MilestoneTasksClient({
                                 <span className="font-bold text-sm text-foreground group-hover:text-marmot-teal transition-colors block">
                                   {st.title}
                                 </span>
-                                <span className="text-xs text-muted-foreground line-clamp-1">
-                                  {st.description || "No description provided."}
-                                </span>
+                                <div className="text-xs text-muted-foreground line-clamp-1">
+                                  {parseDescription(st.description).length > 0 ? (
+                                    <span>{parseDescription(st.description)[0]}</span>
+                                  ) : (
+                                    <span className="italic text-muted-foreground/75">No description provided.</span>
+                                  )}
+                                </div>
                               </div>
 
                               {/* Subtask attributes (Wireframe 1) */}
@@ -1048,7 +1077,15 @@ export default function MilestoneTasksClient({
                     <div className="space-y-2.5">
                       <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest block">Description</span>
                       <div className="p-4 bg-muted/20 border border-border rounded-2xl text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap">
-                        {activeSubtask.description || "No specific subtask details set."}
+                        {parseDescription(activeSubtask.description).length > 0 ? (
+                          <ul className="list-disc pl-5 space-y-1.5">
+                            {parseDescription(activeSubtask.description).map((point, index) => (
+                              <li key={index}>{point}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <span className="italic text-muted-foreground/75">No specific subtask details set.</span>
+                        )}
                       </div>
 
                       {/* Media display list for Subtask */}

@@ -3,13 +3,13 @@ import OpenAI from "openai";
 // Define TypeScript interfaces for the generated structure
 export interface SubtaskPlan {
   title: string;
-  description: string;
+  description: string[];
   estimated_hours: number;
 }
 
 export interface TaskPlan {
   title: string;
-  description: string;
+  description: string[];
   priority: "low" | "medium" | "high";
   estimated_hours: number;
   subtasks: SubtaskPlan[];
@@ -17,7 +17,7 @@ export interface TaskPlan {
 
 export interface MilestonePlan {
   title: string;
-  description: string;
+  description: string[];
   tasks: TaskPlan[];
 }
 
@@ -81,6 +81,7 @@ CRITICAL RULES:
    - External APIs & Integrations (APIs, tools, API keys, documentation link)
    - Environments & Domains (Domains, development, testing, staging setups)
 4. DO NOT MAKE THE DECISIONS FOR THE USER. Instead, inside each task and subtask description, present clear architectural suggestions, and then ask specific choice-based questions or prompt them for options. Include placeholder tags like "[Your Choice Here]" or "[Provide Table Details Here]" so the user can edit the task description to write their answers.
+5. DESCRIPTION FORMAT RULE: The "description" field for all milestones, tasks, and subtasks MUST be returned as a JSON array of strings (where each string represents a clear bullet point or question). DO NOT output descriptions as single paragraph strings.
 
 Ensure estimated_hours are realistic and priority is low, medium, or high.
 
@@ -89,17 +90,26 @@ You must respond STRICTLY with a valid JSON object matching the following struct
   "milestones": [
     {
       "title": "Milestone Title",
-      "description": "Overall milestone goal and scope",
+      "description": [
+        "First bullet point detailing milestone scope",
+        "Second bullet point detailing milestone scope"
+      ],
       "tasks": [
         {
           "title": "Task Title",
-          "description": "Suggestions + choice-prompting questions",
+          "description": [
+            "First suggestion or choice-prompting question",
+            "Second suggestion or choice-prompting question with placeholder [Your Choice Here]"
+          ],
           "priority": "low | medium | high",
           "estimated_hours": 5,
           "subtasks": [
             {
               "title": "Subtask Title",
-              "description": "Specific subtask suggestions + choice prompts",
+              "description": [
+                "Specific subtask suggestion or point",
+                "Subtask question with placeholder [Your Choice Here]"
+              ],
               "estimated_hours": 2
             }
           ]
@@ -142,7 +152,7 @@ Please re-generate the entire milestones tree, ensuring you correct ALL of the v
 
     try {
       currentPlanJson = JSON.parse(plannerRawContent);
-    } catch (parseErr) {
+    } catch {
       console.error("Failed to parse planner raw output as JSON:", plannerRawContent);
       critiqueHistory.push("- Output was not valid JSON. Ensure you return valid JSON only.");
       continue;
@@ -195,7 +205,7 @@ ${JSON.stringify(currentPlanJson, null, 2)}
     try {
       review = JSON.parse(criticRawContent) as CriticReview;
       console.log(`[AI Agent] Verifier review - Passed: ${review.passed}, Reasoning: ${review.reasoning}`);
-    } catch (parseErr) {
+    } catch {
       console.error("Failed to parse critic raw output as JSON:", criticRawContent);
       continue;
     }

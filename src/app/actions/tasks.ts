@@ -5,6 +5,7 @@ import { createClient } from "@/utils/supabase/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { buildProjectSnapshot } from "@/lib/snapshot-helper";
+import { createDescriptionJson } from "@/lib/description-helper";
 
 // Service client to bypass RLS recursion policies and ensure robust table mutations
 const getAdminClient = () => {
@@ -66,7 +67,7 @@ export async function createTaskAction(formData: FormData) {
       project_id: projectId,
       parent_task_id: milestoneId,
       title,
-      description,
+      description: createDescriptionJson(description),
       priority,
       status,
       deadline,
@@ -228,7 +229,7 @@ export async function createSubtaskAction(formData: FormData) {
       project_id: projectId,
       parent_task_id: taskId,
       title,
-      description,
+      description: createDescriptionJson(description),
       priority,
       status,
       deadline,
@@ -428,7 +429,7 @@ export async function updateTaskAction(formData: FormData) {
     .from("tasks")
     .update({
       title,
-      description,
+      description: createDescriptionJson(description),
       priority,
       status,
       deadline,

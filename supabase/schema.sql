@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS public.tasks (
     project_id UUID REFERENCES public.projects(id) ON DELETE CASCADE NOT NULL,
     parent_task_id UUID REFERENCES public.tasks(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
-    description TEXT,
+    description JSONB DEFAULT '{"taskid": []}'::jsonb,
     assigned_to UUID REFERENCES public.users(id) ON DELETE SET NULL,
     status TEXT CHECK (status IN ('todo', 'in_progress', 'done', 'blocked')) DEFAULT 'todo',
     priority TEXT CHECK (priority IN ('low', 'medium', 'high')) DEFAULT 'medium',

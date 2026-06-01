@@ -10,11 +10,12 @@ import {
   LayoutDashboard, Compass, Settings, ChevronRight, FolderGit2, 
   Bell, Activity, Plus, Calendar, Clock, AlertCircle, Trash2, Edit, 
   ArrowUpRight, X, Loader2, Sparkles, Network, ChevronDown, 
-  CheckSquare, ShieldCheck, HelpCircle, CheckSquare2
+  CheckSquare, ShieldCheck
 } from "lucide-react";
 import SidebarUser from "@/components/SidebarUser";
 import { createMilestoneAction, updateMilestoneAction, deleteMilestoneAction } from "@/app/actions/milestones";
 import { generateDesignTasksAction, verifyDesignPhaseAction } from "@/app/actions/planner";
+import { parseDescription, formatDescriptionToText } from "@/lib/description-helper";
 
 interface Project {
   id: string;
@@ -175,7 +176,7 @@ export default function ProjectMilestonesClient({
           });
         }, 1500);
       }
-    } catch (err) {
+    } catch {
       clearInterval(stepInterval);
       setErrorMsg("An unexpected error occurred during AI plan generation.");
       setIsGeneratingTasks(false);
@@ -209,7 +210,7 @@ export default function ProjectMilestonesClient({
           });
         }
       }
-    } catch (err) {
+    } catch {
       setErrorMsg("An unexpected error occurred during design phase verification.");
       setIsVerifyingDesign(false);
     }
@@ -232,7 +233,7 @@ export default function ProjectMilestonesClient({
   const openEditModal = (milestone: Milestone) => {
     const existingDep = dependencies.find(d => d.task_id === milestone.id);
     setTitle(milestone.title);
-    setDescription(milestone.description || "");
+    setDescription(formatDescriptionToText(milestone.description));
     setPriority(milestone.priority);
     setStatus(milestone.status);
     setDeadline(milestone.deadline ? new Date(milestone.deadline).toISOString().split("T")[0] : "");
@@ -737,9 +738,17 @@ export default function ProjectMilestonesClient({
                             </button>
                           </div>
                         </div>
-                        <p className="text-sm text-muted-foreground line-clamp-2">
-                          {milestone.description || "No description provided."}
-                        </p>
+                        <div className="text-sm text-muted-foreground mt-1">
+                          {parseDescription(milestone.description).length > 0 ? (
+                            <ul className="list-disc pl-5 space-y-1">
+                              {parseDescription(milestone.description).map((point, index) => (
+                                <li key={index} className="text-xs leading-relaxed">{point}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="text-xs italic text-muted-foreground/75">No description provided.</span>
+                          )}
+                        </div>
                         
                         {/* Media display list */}
                         {(() => {

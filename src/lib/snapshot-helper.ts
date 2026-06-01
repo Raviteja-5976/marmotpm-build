@@ -2,6 +2,7 @@
 import fs from "fs";
 import path from "path";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { formatDescriptionToText } from "@/lib/description-helper";
 
 function getAdminClient() {
   return createSupabaseClient(
@@ -158,7 +159,7 @@ export async function buildProjectSnapshot(projectId: string): Promise<any> {
     return {
       id: m.id,
       name: m.title,
-      description: m.description || "",
+      description: formatDescriptionToText(m.description),
       deadline: m.deadline ? new Date(m.deadline).toISOString().split("T")[0] : "",
       status: m.status || "not-started",
       progress: progress,
@@ -180,7 +181,7 @@ export async function buildProjectSnapshot(projectId: string): Promise<any> {
         return {
           id: t.id,
           name: t.title,
-          description: t.description || "",
+          description: formatDescriptionToText(t.description),
           deadline: t.deadline ? new Date(t.deadline).toISOString().split("T")[0] : "",
           assignTo: t.assigned_to || "",
           status: t.status || "not-started",
@@ -197,7 +198,7 @@ export async function buildProjectSnapshot(projectId: string): Promise<any> {
             return {
               id: st.id,
               name: st.title,
-              description: st.description || "",
+              description: formatDescriptionToText(st.description),
               deadline: st.deadline ? new Date(st.deadline).toISOString().split("T")[0] : "",
               assignTo: st.assigned_to || "",
               status: st.status || "not-started",
