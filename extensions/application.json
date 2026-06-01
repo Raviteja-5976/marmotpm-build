@@ -1,0 +1,66 @@
+{
+    "extensions": {
+        "application": {
+            "appType": "Desktop | Mobile | CLI | TUI | Cross-platform",
+            "platform": {
+                "targets": [
+                    "windows",
+                    "macos",
+                    "linux",
+                    "ios",
+                    "android"
+                ],
+                "minOsVersion": {},
+                "distributionChannels": [
+                    "app-store",
+                    "direct-download",
+                    "sideload",
+                    "package-manager"
+                ]
+            },
+            "osIntegration": {
+                "fileAssociations": [],
+                "protocolHandlers": [],
+                "systemTray": false,
+                "notifications": false,
+                "backgroundService": false,
+                "autoLaunch": false,
+                "deepLinks": []
+            },
+            "ui": {
+                "paradigm": "native | web-view | hybrid | terminal | headless",
+                "nativeFramework": "",
+                "accessibilityCompliant": false,
+                "localizationRequired": false,
+                "supportedLocales": []
+            },
+            "offline": {
+                "offlineCapable": false,
+                "localStorageStrategy": "sqlite | leveldb | flat-file | registry | none",
+                "syncStrategy": "manual | background | on-connect | none"
+            },
+            "update": {
+                "mechanism": "auto-update | prompt | manual | store-managed | none",
+                "deltaUpdates": false,
+                "rollbackSupported": false,
+                "channel": "stable | beta | nightly"
+            },
+            "licensing": {
+                "type": "perpetual | subscription | trial | open-source | freeware",
+                "licenseEnforcement": "online-activation | offline-key | none",
+                "trialDurationDays": 0
+            },
+            "telemetry": {
+                "crashReporting": false,
+                "usageAnalytics": false,
+                "optOut": false,
+                "tool": ""
+            },
+            "security": {
+                "sandboxed": false,
+                "permissionsRequired": [],
+                "keystoreRequired": false
+            }
+        }
+    }
+}

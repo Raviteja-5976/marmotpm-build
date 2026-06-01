@@ -1,0 +1,88 @@
+{
+    "extensions": {
+        "aiml": {
+            "problemType": {
+                "category": "Classification | Regression | Generation | Recommendation | Clustering | Ranking | Detection | Segmentation | Other",
+                "inputModality": [
+                    "text",
+                    "image",
+                    "audio",
+                    "video",
+                    "tabular",
+                    "multimodal"
+                ],
+                "outputModality": [
+                    "text",
+                    "label",
+                    "embedding",
+                    "image",
+                    "structured-json"
+                ],
+                "isRealtime": false
+            },
+            "data": {
+                "sources": [
+                    {
+                        "id": "",
+                        "name": "",
+                        "type": "structured | unstructured | semi-structured",
+                        "format": "",
+                        "volume": "",
+                        "updateFrequency": "static | daily | streaming"
+                    }
+                ],
+                "labelingStrategy": "human | programmatic | self-supervised | none",
+                "splitStrategy": {
+                    "train": 0.8,
+                    "validation": 0.1,
+                    "test": 0.1
+                },
+                "augmentation": false,
+                "privacySensitive": false
+            },
+            "model": {
+                "approach": "train-from-scratch | fine-tune | prompt-engineering | rag | hybrid",
+                "baseModel": "",
+                "provider": "",
+                "quantization": "",
+                "contextWindowTokens": 0
+            },
+            "pipeline": {
+                "stages": [
+                    "ingestion",
+                    "preprocessing",
+                    "feature-engineering",
+                    "training",
+                    "evaluation",
+                    "serving"
+                ],
+                "orchestrator": "",
+                "featureStore": ""
+            },
+            "evaluation": {
+                "primaryMetric": "",
+                "secondaryMetrics": [],
+                "baselineTarget": "",
+                "humanEvalRequired": false
+            },
+            "inference": {
+                "servingMode": "batch | realtime | edge | hybrid",
+                "latencyBudgetMs": 0,
+                "throughputRps": 0,
+                "hardwareRequirements": ""
+            },
+            "responsibleAI": {
+                "biasChecks": false,
+                "explainabilityRequired": false,
+                "contentFiltering": false,
+                "auditLogs": false,
+                "humanInLoop": false
+            },
+            "iterationStrategy": {
+                "experimentTracking": "",
+                "abTestingPlanned": false,
+                "feedbackLoop": ""
+            }
+        }
+    }
+}

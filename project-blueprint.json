@@ -1,0 +1,207 @@
+{
+    "project": {
+        "id": "",
+        "name": "",
+        "description": "",
+        "type": "WebApp | AIML | Website | Automation | System Software | Application | other",
+        "for": "Personal | Hackathon | Client Project | Internal Project | Freelancing Project | Research | OpenSource | Other",
+        "status": "Planning | Building | Completed | Aborted",
+        "tags": []
+    },
+    "team": [
+        {
+            "id": "",
+            "name": "",
+            "role": "",
+            "skills": [],
+            "email": "",
+            "availability": "full-time | Part time"
+        }
+    ],
+    "architecture": {
+        "style": "Monolithic | Modular Monolith | Microservices | Serverless | Event Driven | Layered Architecture | Hexagonal/Clean architecture",
+        "codebases": {
+            "no.of-code-bases": 0,
+            "codebase-architecture": "Monorepo | Polyrepo"
+        },
+        "languages": "",
+        "communication": [],
+        "description": ""
+    },
+    "services": [
+        {
+            "id": "",
+            "name": "",
+            "description": "",
+            "type": "",
+            "language": "",
+            "framework": "",
+            "port": 0,
+            "sdk-dependencies": "",
+            "internal-dependencies": [],
+            "externalDependencies": []
+        }
+    ],
+    "ui": {
+        "is_there": false,
+        "designSystem": {
+            "primary-color": "",
+            "secondary-color": "",
+            "design-language": ""
+        },
+        "sitemap": [
+            {
+                "name": "",
+                "route": "",
+                "protected": false,
+                "img_url": "",
+                "layout-description": "",
+                "design-description": "",
+                "elements": {
+                    "navbar": [],
+                    "hero": [],
+                    "footer": []
+                }
+            }
+        ]
+    },
+    "databases": {
+        "primary": {
+            "name": "mongodb",
+            "description": "",
+            "databases": [
+                {
+                    "name": "",
+                    "collections": [
+                        {
+                            "name": "",
+                            "fields": [],
+                            "indexes": [],
+                            "relationships": []
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    "externalTools": [
+        {
+            "id": "",
+            "name": "",
+            "documentation": "",
+            "usedFor": "",
+            "apiKey": "",
+            "rateLimit": ""
+        }
+    ],
+    "environments": {
+        "development": {
+            "backend": {
+                "domain": "",
+                "database": "",
+                "debug": false
+            },
+            "frontend": {
+                "domain": "",
+                "apiUrl": ""
+            }
+        }
+    },
+    "versions": {
+        "v1": {
+            "name": "",
+            "description": "",
+            "features": [
+                {
+                    "id": "",
+                    "name": "",
+                    "description": ""
+                }
+            ]
+        }
+    },
+    "codebase": {
+        "structure": "",
+        "directories": [
+            {
+                "name": "",
+                "root": {
+                    "name": "",
+                    "description": "",
+                    "children": [
+                        {
+                            "name": "",
+                            "description": "",
+                            "files": [
+                                {
+                                    "name": "",
+                                    "description": "",
+                                    "functions": [
+                                        {
+                                            "name": "",
+                                            "description": ""
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "project-manager": {
+        "versions": [
+            {
+                "versionId": "",
+                "name": "",
+                "phase": "",
+                "milestones": [
+                    {
+                        "id": "",
+                        "name": "",
+                        "description": "",
+                        "deadline": "",
+                        "status": "not-started",
+                        "progress": 0,
+                        "notes": "",
+                        "media": [],
+                        "tasks": [
+                            {
+                                "id": "",
+                                "name": "",
+                                "description": "",
+                                "deadline": "",
+                                "assignTo": "",
+                                "status": "not-started",
+                                "progress": 0,
+                                "priority": "high",
+                                "estimatedHours": 0,
+                                "dependencies": [],
+                                "blockedBy": [],
+                                "notes": "",
+                                "media": [],
+                                "subtasks": [
+                                    {
+                                        "id": "",
+                                        "name": "",
+                                        "description": "",
+                                        "deadline": "",
+                                        "assignTo": "",
+                                        "status": "not-started",
+                                        "progress": 0,
+                                        "estimatedHours": 0,
+                                        "dependencies": [],
+                                        "media": [],
+                                        "notes": ""
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "extensions": {}
+}

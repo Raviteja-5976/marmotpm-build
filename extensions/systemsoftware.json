@@ -1,0 +1,56 @@
+{
+    "extensions": {
+        "systemSoftware": {
+            "category": "OS | Driver | Compiler | Runtime | Firmware | CLI Tool | Daemon | Library | SDK | Other",
+            "targets": {
+                "os": [],
+                "arch": [
+                    "x86_64",
+                    "arm64",
+                    "wasm"
+                ],
+                "kernelVersionMin": "",
+                "embeddedConstraints": {
+                    "ramLimitKB": 0,
+                    "flashLimitKB": 0,
+                    "noStdLib": false
+                }
+            },
+            "binaryContract": {
+                "distributionFormat": "static-lib | dynamic-lib | executable | package | kernel-module | other",
+                "abi": "",
+                "publicApiSurface": [],
+                "backwardCompatible": false,
+                "semverPolicy": ""
+            },
+            "performance": {
+                "latencyBudgetUs": 0,
+                "throughputTarget": "",
+                "memoryCeilingMB": 0,
+                "mustBeRealtime": false,
+                "zeroAllocHotPath": false
+            },
+            "concurrency": {
+                "model": "single-threaded | multi-threaded | async | actor | lock-free | other",
+                "syncPrimitives": [],
+                "reentrancyRequired": false
+            },
+            "safety": {
+                "targetSafetyStandard": "None | MISRA-C | DO-178C | IEC-61508 | ISO-26262 | Other",
+                "faultToleranceLevel": "none | detect | recover | graceful-degrade",
+                "watchdogRequired": false
+            },
+            "build": {
+                "buildSystem": "",
+                "crossCompileSupported": false,
+                "ciRequired": true,
+                "reproducibleBuilds": false
+            },
+            "distribution": {
+                "packageRegistry": "",
+                "codesigning": false,
+                "updateMechanism": "manual | auto | ota | none"
+            }
+        }
+    }
+}

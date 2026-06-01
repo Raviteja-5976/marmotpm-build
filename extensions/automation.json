@@ -1,0 +1,54 @@
+{
+    "extensions": {
+        "automation": {
+            "purpose": {
+                "processBeingAutomated": "",
+                "currentManualSteps": [],
+                "expectedTimeSavingsHours": 0,
+                "frequency": "one-time | hourly | daily | weekly | event-driven | continuous"
+            },
+            "triggers": [
+                {
+                    "id": "",
+                    "type": "schedule | webhook | file-watch | event | manual | queue-message",
+                    "config": {}
+                }
+            ],
+            "workflow": {
+                "steps": [
+                    {
+                        "id": "",
+                        "name": "",
+                        "type": "transform | call-api | read-db | write-db | send-notification | branch | loop | human-approval",
+                        "input": "",
+                        "output": "",
+                        "onFailure": "retry | skip | abort | notify"
+                    }
+                ],
+                "isIdempotent": false,
+                "maxRunDurationMinutes": 0,
+                "parallelizable": false
+            },
+            "errorHandling": {
+                "retryPolicy": {
+                    "maxAttempts": 3,
+                    "backoffStrategy": "linear | exponential | fixed"
+                },
+                "dlqEnabled": false,
+                "alertOnFailure": false,
+                "alertChannels": []
+            },
+            "observability": {
+                "loggingLevel": "info | debug | warn | error",
+                "metricsTracked": [],
+                "runHistoryRetentionDays": 30,
+                "dashboardRequired": false
+            },
+            "permissions": {
+                "runAs": "",
+                "secretsManagement": "",
+                "scopedToEnvironments": []
+            }
+        }
+    }
+}

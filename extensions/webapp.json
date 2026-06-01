@@ -1,0 +1,61 @@
+{
+    "extensions": {
+        "webapp": {
+            "product": {
+                "tagline": "",
+                "targetAudience": "",
+                "problemStatement": "",
+                "uniqueValueProp": ""
+            },
+            "auth": {
+                "strategy": "JWT | Session | OAuth | Passkey | None",
+                "providers": [],
+                "mfa": false,
+                "rolesBased": false,
+                "roles": []
+            },
+            "platform": {
+                "targets": [
+                    "web",
+                    "pwa",
+                    "mobile-web"
+                ],
+                "browserSupport": [],
+                "responsiveBreakpoints": {
+                    "mobile": "< 768px",
+                    "tablet": "768–1024px",
+                    "desktop": "> 1024px"
+                }
+            },
+            "userFlows": [
+                {
+                    "id": "",
+                    "name": "",
+                    "actor": "",
+                    "steps": [],
+                    "happyPath": "",
+                    "edgeCases": []
+                }
+            ],
+            "seo": {
+                "metaStrategy": "",
+                "ogTags": false,
+                "sitemapXml": false,
+                "robotsTxt": false
+            },
+            "analytics": {
+                "tool": "",
+                "events": []
+            },
+            "monetization": {
+                "model": "Free | Freemium | Subscription | One-time | Usage-based | None",
+                "plans": []
+            },
+            "compliance": {
+                "gdpr": false,
+                "cookieConsent": false,
+                "accessibilityStandard": "WCAG 2.1 AA | WCAG 2.2 | None"
+            }
+        }
+    }
+}

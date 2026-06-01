@@ -1,0 +1,43 @@
+{
+    "extensions": {
+        "other": {
+            "domain": "",
+            "projectNature": "",
+            "primaryDeliverable": "",
+            "successCriteria": [
+                {
+                    "id": "",
+                    "criterion": "",
+                    "measuredBy": "",
+                    "targetValue": ""
+                }
+            ],
+            "constraints": {
+                "technical": [],
+                "business": [],
+                "regulatory": [],
+                "time": ""
+            },
+            "stakeholders": [
+                {
+                    "id": "",
+                    "name": "",
+                    "role": "",
+                    "interest": "high | medium | low",
+                    "influence": "high | medium | low"
+                }
+            ],
+            "risks": [
+                {
+                    "id": "",
+                    "description": "",
+                    "likelihood": "high | medium | low",
+                    "impact": "high | medium | low",
+                    "mitigationPlan": ""
+                }
+            ],
+            "references": [],
+            "notes": ""
+        }
+    }
+}

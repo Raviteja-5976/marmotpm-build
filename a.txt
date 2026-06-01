@@ -1,0 +1,222 @@
+{
+  "ui": {
+    "sitemap": [
+      {
+        "name": "",
+        "route": "",
+        "img_url": "",
+        "elements": {
+          "hero": [],
+          "footer": [],
+          "navbar": []
+        },
+        "protected": false,
+        "design-description": "",
+        "layout-description": ""
+      }
+    ],
+    "is_there": false,
+    "designSystem": {
+      "primary-color": "",
+      "design-language": "",
+      "secondary-color": ""
+    }
+  },
+  "team": [
+    {
+      "id": "",
+      "name": "",
+      "role": "",
+      "email": "",
+      "skills": [],
+      "availability": "full-time | Part time"
+    }
+  ],
+  "project": {
+    "id": "a4af7baf-6c3b-4912-90e6-3b6f3156813a",
+    "for": "personal project",
+    "name": "Hyrzo interview",
+    "tags": [],
+    "type": "WebApp",
+    "status": "Planning",
+    "description": "An AI mock interview platform with Live AI interviewer "
+  },
+  "codebase": {
+    "structure": "",
+    "directories": [
+      {
+        "name": "",
+        "root": {
+          "name": "",
+          "children": [
+            {
+              "name": "",
+              "files": [
+                {
+                  "name": "",
+                  "functions": [
+                    {
+                      "name": "",
+                      "description": ""
+                    }
+                  ],
+                  "description": ""
+                }
+              ],
+              "description": ""
+            }
+          ],
+          "description": ""
+        }
+      }
+    ]
+  },
+  "services": [
+    {
+      "id": "",
+      "name": "",
+      "port": 0,
+      "type": "",
+      "language": "",
+      "framework": "",
+      "description": "",
+      "sdk-dependencies": "",
+      "externalDependencies": [],
+      "internal-dependencies": []
+    }
+  ],
+  "versions": {
+    "v1": {
+      "name": "",
+      "features": [
+        {
+          "id": "",
+          "name": "",
+          "description": ""
+        }
+      ],
+      "description": ""
+    }
+  },
+  "databases": {
+    "primary": {
+      "name": "mongodb",
+      "databases": [
+        {
+          "name": "",
+          "collections": [
+            {
+              "name": "",
+              "fields": [],
+              "indexes": [],
+              "relationships": []
+            }
+          ]
+        }
+      ],
+      "description": ""
+    }
+  },
+  "extensions": {
+    "webapp": {
+      "seo": {
+        "ogTags": false,
+        "robotsTxt": false,
+        "sitemapXml": false,
+        "metaStrategy": ""
+      },
+      "auth": {
+        "mfa": false,
+        "roles": [],
+        "strategy": "JWT | Session | OAuth | Passkey | None",
+        "providers": [],
+        "rolesBased": false
+      },
+      "product": {
+        "tagline": "",
+        "targetAudience": "",
+        "uniqueValueProp": "",
+        "problemStatement": ""
+      },
+      "platform": {
+        "targets": [
+          "web",
+          "pwa",
+          "mobile-web"
+        ],
+        "browserSupport": [],
+        "responsiveBreakpoints": {
+          "mobile": "< 768px",
+          "tablet": "768–1024px",
+          "desktop": "> 1024px"
+        }
+      },
+      "analytics": {
+        "tool": "",
+        "events": []
+      },
+      "userFlows": [
+        {
+          "id": "",
+          "name": "",
+          "actor": "",
+          "steps": [],
+          "edgeCases": [],
+          "happyPath": ""
+        }
+      ],
+      "compliance": {
+        "gdpr": false,
+        "cookieConsent": false,
+        "accessibilityStandard": "WCAG 2.1 AA | WCAG 2.2 | None"
+      },
+      "monetization": {
+        "model": "Free | Freemium | Subscription | One-time | Usage-based | None",
+        "plans": []
+      }
+    }
+  },
+  "architecture": {
+    "style": "Monolithic | Modular Monolith | Microservices | Serverless | Event Driven | Layered Architecture | Hexagonal/Clean architecture",
+    "codebases": {
+      "no.of-code-bases": 0,
+      "codebase-architecture": "Monorepo | Polyrepo"
+    },
+    "languages": "",
+    "description": "",
+    "communication": []
+  },
+  "environments": {
+    "development": {
+      "backend": {
+        "debug": false,
+        "domain": "",
+        "database": ""
+      },
+      "frontend": {
+        "apiUrl": "",
+        "domain": ""
+      }
+    }
+  },
+  "externalTools": [
+    {
+      "id": "",
+      "name": "",
+      "apiKey": "",
+      "usedFor": "",
+      "rateLimit": "",
+      "documentation": ""
+    }
+  ],
+  "project-manager": {
+    "versions": [
+      {
+        "name": "Version 1.0",
+        "phase": "design",
+        "versionId": "v1.0",
+        "milestones": []
+      }
+    ]
+  }
+}
