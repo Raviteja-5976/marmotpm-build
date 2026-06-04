@@ -14,8 +14,9 @@ import {
 } from "lucide-react";
 import SidebarUser from "@/components/SidebarUser";
 import { createMilestoneAction, updateMilestoneAction, deleteMilestoneAction } from "@/app/actions/milestones";
-import { generateDesignTasksAction, verifyDesignPhaseAction } from "@/app/actions/planner";
-import { parseDescription, formatDescriptionToText } from "@/lib/description-helper";
+import { generateDesignTasksAction, generateRemainingDesignTasksAction, verifyDesignPhaseAction } from "@/app/actions/planner";
+import { parseDescription } from "@/lib/description-helper";
+import AiSpecAssistant from "@/components/AiSpecAssistant";
 
 interface Project {
   id: string;
@@ -103,7 +104,7 @@ export default function ProjectMilestonesClient({
 
   // Form State
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [descriptionPoints, setDescriptionPoints] = useState<string[]>([""]);
   const [priority, setPriority] = useState<"low" | "medium" | "high">("medium");
   const [status, setStatus] = useState<"todo" | "in_progress" | "done" | "blocked">("todo");
   const [deadline, setDeadline] = useState("");
@@ -123,6 +124,7 @@ export default function ProjectMilestonesClient({
   // AI Agent States
   const [isGeneratingTasks, setIsGeneratingTasks] = useState(false);
   const [generationStep, setGenerationStep] = useState(1);
+  const [generationMode, setGenerationMode] = useState<"features" | "remaining">("features");
   const [isVerifyingDesign, setIsVerifyingDesign] = useState(false);
   const [verificationResult, setVerificationResult] = useState<{
     verified: boolean;
@@ -132,24 +134,34 @@ export default function ProjectMilestonesClient({
   const [showVerificationModal, setShowVerificationModal] = useState(false);
 
   // AI Generator Steps definitions for premium UI loader
-  const agentSteps = [
+  const featuresAgentSteps = [
     "Reading product title, description, and blueprint snapshot structure...",
     "Cooperative Planner Agent is drafting Features milestone (Common & Core)...",
     "Verifier Agent is auditing Common & Core features compliance and verification prompts...",
-    "Planner Agent is resolving Critic feedback and generating database, codebase, and UI site map design tasks...",
-    "Verifier Agent is performing final checks on tasks schema and decision-prompt questions...",
+    "Planner Agent is resolving Critic feedback and finalizing Features design tasks...",
+    "Saving verified Features milestone, tasks, and subtasks into DB, updating snapshot, and creating audit history log..."
+  ];
+
+  const remainingAgentSteps = [
+    "Reading completed Features specifications from project snapshot...",
+    "Cooperative Planner Agent is drafting Architecture, Services, Database, UI sitemap, Tools, and Extensions milestones...",
+    "Verifier Agent is auditing tasks compliance, sitemap elements, and database schema dependencies...",
+    "Planner Agent is resolving Critic feedback and finalizing remaining design tasks...",
     "Saving verified milestones, tasks, and subtasks into DB, updating snapshot, and creating audit history log..."
   ];
 
   const handleGenerateAITasks = async () => {
+    setGenerationMode("features");
     setIsGeneratingTasks(true);
     setGenerationStep(0);
     setErrorMsg("");
 
+    const stepsToUse = featuresAgentSteps;
+
     // Simulate agent cooperative progression steps for premium wow-factor feel
     const stepInterval = setInterval(() => {
       setGenerationStep(prev => {
-        if (prev < agentSteps.length - 1) {
+        if (prev < stepsToUse.length - 1) {
           return prev + 1;
         }
         return prev;
@@ -164,11 +176,11 @@ export default function ProjectMilestonesClient({
         setErrorMsg(res.error);
         setIsGeneratingTasks(false);
       } else {
-        setGenerationStep(agentSteps.length - 1);
+        setGenerationStep(stepsToUse.length - 1);
         setTimeout(() => {
           setIsGeneratingTasks(false);
           setNotifications(prev => [
-            { id: Date.now(), text: `AI Planner successfully generated verified milestones tree.`, read: false, time: "Just now" },
+            { id: Date.now(), text: `AI Planner successfully generated verified Features milestone.`, read: false, time: "Just now" },
             ...prev
           ]);
           startTransition(() => {
@@ -179,6 +191,51 @@ export default function ProjectMilestonesClient({
     } catch {
       clearInterval(stepInterval);
       setErrorMsg("An unexpected error occurred during AI plan generation.");
+      setIsGeneratingTasks(false);
+    }
+  };
+
+  const handleGenerateRemainingTasks = async () => {
+    setGenerationMode("remaining");
+    setIsGeneratingTasks(true);
+    setGenerationStep(0);
+    setErrorMsg("");
+
+    const stepsToUse = remainingAgentSteps;
+
+    // Simulate agent cooperative progression steps for premium wow-factor feel
+    const stepInterval = setInterval(() => {
+      setGenerationStep(prev => {
+        if (prev < stepsToUse.length - 1) {
+          return prev + 1;
+        }
+        return prev;
+      });
+    }, 4500);
+
+    try {
+      const res = await generateRemainingDesignTasksAction(project.id);
+      clearInterval(stepInterval);
+
+      if (res.error) {
+        setErrorMsg(res.error);
+        setIsGeneratingTasks(false);
+      } else {
+        setGenerationStep(stepsToUse.length - 1);
+        setTimeout(() => {
+          setIsGeneratingTasks(false);
+          setNotifications(prev => [
+            { id: Date.now(), text: `AI Planner successfully generated remaining design milestones.`, read: false, time: "Just now" },
+            ...prev
+          ]);
+          startTransition(() => {
+            router.refresh();
+          });
+        }, 1500);
+      }
+    } catch {
+      clearInterval(stepInterval);
+      setErrorMsg("An unexpected error occurred during remaining AI plan generation.");
       setIsGeneratingTasks(false);
     }
   };
@@ -219,7 +276,7 @@ export default function ProjectMilestonesClient({
   // Handle open Add Modal
   const openAddModal = () => {
     setTitle("");
-    setDescription("");
+    setDescriptionPoints([""]);
     setPriority("medium");
     setStatus("todo");
     setDeadline("");
@@ -233,7 +290,8 @@ export default function ProjectMilestonesClient({
   const openEditModal = (milestone: Milestone) => {
     const existingDep = dependencies.find(d => d.task_id === milestone.id);
     setTitle(milestone.title);
-    setDescription(formatDescriptionToText(milestone.description));
+    const parsedPoints = parseDescription(milestone.description);
+    setDescriptionPoints(parsedPoints.length > 0 ? parsedPoints : [""]);
     setPriority(milestone.priority);
     setStatus(milestone.status);
     setDeadline(milestone.deadline ? new Date(milestone.deadline).toISOString().split("T")[0] : "");
@@ -260,6 +318,8 @@ export default function ProjectMilestonesClient({
 
     setIsSubmitting(true);
     setErrorMsg("");
+
+    const description = descriptionPoints.filter(p => p.trim() !== "").join("\n");
 
     const formData = new FormData();
     formData.append("projectId", project.id);
@@ -305,6 +365,8 @@ export default function ProjectMilestonesClient({
 
     setIsSubmitting(true);
     setErrorMsg("");
+
+    const description = descriptionPoints.filter(p => p.trim() !== "").join("\n");
 
     const formData = new FormData();
     formData.append("milestoneId", showEditModal.id);
@@ -371,6 +433,21 @@ export default function ProjectMilestonesClient({
   };
 
   const overallProgress = calculateOverallStatus();
+
+  // Check if Features milestone is 100% complete
+  const featuresMilestone = initialMilestones.find(
+    m => m.title.toLowerCase() === "features"
+  );
+  const isFeaturesComplete = featuresMilestone 
+    ? calculateMilestoneProgress(featuresMilestone) === 100 
+    : false;
+
+  // Check if any remaining design phase milestones are already generated
+  const hasRemainingMilestones = initialMilestones.some(
+    m => ["architecture", "database", "ui", "services", "external tools", "extensions"].includes(m.title.toLowerCase())
+  );
+
+  const showRemainingTasksPrompt = isFeaturesComplete && !hasRemainingMilestones;
 
   // Map milestone dependency display name
   const getDependencyName = (milestoneId: string) => {
@@ -694,6 +771,38 @@ export default function ProjectMilestonesClient({
           ) : (
             /* Grid of Milestone Cards */
             <div className="grid grid-cols-1 gap-6">
+              {showRemainingTasksPrompt && (
+                <div className="relative bg-card/45 backdrop-blur-lg border border-marmot-orange/30 rounded-3xl p-8 shadow-xl overflow-hidden flex flex-col md:flex-row gap-8 items-center">
+                  <div className="absolute -top-16 -right-16 w-48 h-48 bg-gradient-to-br from-marmot-orange/20 to-marmot-teal/20 rounded-full blur-3xl opacity-50"></div>
+                  <div className="absolute -bottom-16 -left-16 w-48 h-48 bg-gradient-to-br from-marmot-orange/20 to-amber-500/20 rounded-full blur-3xl opacity-50"></div>
+                  
+                  <div className="flex-1 space-y-4 z-10 relative">
+                    <div className="inline-flex items-center gap-2 bg-marmot-orange/15 border border-marmot-orange/30 px-3 py-1 rounded-full text-xs font-bold text-marmot-orange tracking-wide uppercase">
+                      <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                      Features Specifications Complete
+                    </div>
+                    
+                    <h3 className="text-2xl md:text-3xl font-heading font-extrabold text-foreground tracking-tight">
+                      Generate Remaining Design Tasks
+                    </h3>
+                    
+                    <p className="text-muted-foreground text-sm leading-relaxed max-w-2xl text-left">
+                      Excellent! You have finalized the Feature requirements. Now you can generate the remaining design phase tasks (Architecture, Services, Database, UI Sitemap/Layout, External Tools, and Extensions) to complete the phase 1 design.
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 z-10 flex flex-col gap-3 w-full md:w-auto items-center justify-center">
+                    <button
+                      onClick={handleGenerateRemainingTasks}
+                      className="w-full md:w-auto flex items-center justify-center gap-2 bg-marmot-orange hover:bg-marmot-orange/95 text-white px-6 py-4 rounded-xl shadow-lg hover:shadow-xl font-extrabold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer text-sm"
+                    >
+                      <Sparkles className="w-4 h-4 fill-white stroke-[2.5]" />
+                      Generate Remaining Tasks
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {initialMilestones.map((milestone) => {
                 const progress = calculateMilestoneProgress(milestone);
                 const depName = getDependencyName(milestone.id);
@@ -982,14 +1091,46 @@ export default function ProjectMilestonesClient({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description</label>
-                <textarea 
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Describe the scope of this milestone..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm shadow-sm placeholder:text-muted-foreground/60 focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all min-h-[100px] resize-none text-foreground"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description Points</label>
+                  <button
+                    type="button"
+                    onClick={() => setDescriptionPoints([...descriptionPoints, ""])}
+                    className="flex items-center gap-1 text-[11px] font-bold text-marmot-orange hover:text-marmot-orange/80 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Point
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1 scrollbar-thin">
+                  {descriptionPoints.map((point, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <input 
+                        type="text"
+                        value={point}
+                        onChange={(e) => {
+                          const newPoints = [...descriptionPoints];
+                          newPoints[index] = e.target.value;
+                          setDescriptionPoints(newPoints);
+                        }}
+                        placeholder={`Point #${index + 1}`}
+                        className="flex-1 px-3.5 py-2 rounded-xl bg-muted/40 border border-border focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all text-sm text-foreground"
+                      />
+                      {descriptionPoints.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newPoints = descriptionPoints.filter((_, idx) => idx !== index);
+                            setDescriptionPoints(newPoints);
+                          }}
+                          className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -1135,14 +1276,60 @@ export default function ProjectMilestonesClient({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description</label>
-                <textarea 
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm shadow-sm focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all min-h-[100px] resize-none text-foreground"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description Points</label>
+                  <button
+                    type="button"
+                    onClick={() => setDescriptionPoints([...descriptionPoints, ""])}
+                    className="flex items-center gap-1 text-[11px] font-bold text-marmot-orange hover:text-marmot-orange/80 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Point
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1 scrollbar-thin">
+                  {descriptionPoints.map((point, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <input 
+                        type="text"
+                        value={point}
+                        onChange={(e) => {
+                          const newPoints = [...descriptionPoints];
+                          newPoints[index] = e.target.value;
+                          setDescriptionPoints(newPoints);
+                        }}
+                        placeholder={`Point #${index + 1}`}
+                        className="flex-1 px-3.5 py-2 rounded-xl bg-muted/40 border border-border focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all text-sm text-foreground"
+                      />
+                      {descriptionPoints.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newPoints = descriptionPoints.filter((_, idx) => idx !== index);
+                            setDescriptionPoints(newPoints);
+                          }}
+                          className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
+
+              {/* 🤖 AI Specs Completion Assistant for Milestone */}
+              <AiSpecAssistant
+                key={showEditModal.id}
+                projectId={project.id}
+                itemId={showEditModal.id}
+                itemType="milestone"
+                onConfirm={(pointsToAppend) => {
+                  const currentPoints = descriptionPoints.filter(p => p.trim() !== "");
+                  const newPoints = currentPoints.length === 0 ? pointsToAppend : [...currentPoints, ...pointsToAppend];
+                  setDescriptionPoints(newPoints);
+                }}
+              />
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
@@ -1314,7 +1501,7 @@ export default function ProjectMilestonesClient({
               </div>
               
               <div className="space-y-3 text-left">
-                {agentSteps.map((step, idx) => {
+                {(generationMode === "features" ? featuresAgentSteps : remainingAgentSteps).map((step, idx) => {
                   const isActive = idx === generationStep;
                   const isDone = idx < generationStep;
                   return (

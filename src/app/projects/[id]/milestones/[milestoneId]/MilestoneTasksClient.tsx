@@ -8,13 +8,14 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   LayoutDashboard, Settings, ChevronRight, FolderGit2, 
-  Bell, Activity, Plus, Calendar, Clock, AlertCircle, Trash2, Edit, 
+  Bell, Activity, Plus, Trash2, Edit, 
   X, Loader2, Sparkles, Info, ChevronDown, CheckSquare, 
-  ArrowLeft, ArrowRight, User, CheckSquare2, Layers, UserCheck
+  ArrowLeft, ArrowRight, CheckSquare2, Layers
 } from "lucide-react";
 import SidebarUser from "@/components/SidebarUser";
 import { createTaskAction, createSubtaskAction, updateTaskAction, deleteTaskAction } from "@/app/actions/tasks";
-import { parseDescription, formatDescriptionToText } from "@/lib/description-helper";
+import { parseDescription } from "@/lib/description-helper";
+import { generateCompletionSuggestionsAction } from "@/app/actions/planner";
 
 interface Project {
   id: string;
@@ -102,16 +103,24 @@ export default function MilestoneTasksClient({
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [activeSubtask, setActiveSubtask] = useState<Task | null>(null);
 
+  // AI Helper States
+  const [showAiHelper, setShowAiHelper] = useState(false);
+  const [aiQuery, setAiQuery] = useState("");
+  const [aiTextInput, setAiTextInput] = useState("");
+  const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
+  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [aiError, setAiError] = useState("");
+
   // Modals States
   const [showAddTaskModal, setShowAddTaskModal] = useState(false);
   const [showAddSubtaskModal, setShowAddSubtaskModal] = useState(false);
-  const [showEditTaskModal, setShowEditTaskModal] = useState<Task | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
   // Form State
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [descriptionPoints, setDescriptionPoints] = useState<string[]>([""]);
+
   const [priority, setPriority] = useState<"low" | "medium" | "high">("medium");
   const [status, setStatus] = useState<"todo" | "in_progress" | "done" | "blocked">("todo");
   const [deadline, setDeadline] = useState("");
@@ -122,16 +131,128 @@ export default function MilestoneTasksClient({
   const [existingMedia, setExistingMedia] = useState<string[]>([]);
   const [newMediaFiles, setNewMediaFiles] = useState<FileList | null>(null);
 
+  // Helper to select and initialize task details for inline editing
+  const selectTask = (task: Task) => {
+    setActiveTask(task);
+    setActiveSubtask(null);
+    setTitle(task.title);
+    
+    // Parse description into points array
+    const points = parseDescription(task.description);
+    setDescriptionPoints(points.length > 0 ? points : [""]);
+    
+    setPriority(task.priority);
+    setStatus(task.status);
+    setDeadline(task.deadline ? new Date(task.deadline).toISOString().split("T")[0] : "");
+    setAssignedTo(task.assigned_to || "");
+
+    const tMedia = task.media && typeof task.media === "object" && task.media[task.id]
+      ? task.media[task.id]
+      : [];
+    setExistingMedia(Array.isArray(tMedia) ? tMedia : []);
+    setNewMediaFiles(null);
+    setErrorMsg("");
+
+    // Reset AI helper states
+    setShowAiHelper(false);
+    setAiQuery("");
+    setAiTextInput("");
+    setAiSuggestions([]);
+    setAiError("");
+  };
+
+  // Helper to select and initialize subtask details for inline editing
+  const selectSubtask = (st: Task) => {
+    setActiveSubtask(st);
+    setTitle(st.title);
+    
+    // Parse description into points array
+    const points = parseDescription(st.description);
+    setDescriptionPoints(points.length > 0 ? points : [""]);
+    
+    setPriority(st.priority);
+    setStatus(st.status);
+    setDeadline(st.deadline ? new Date(st.deadline).toISOString().split("T")[0] : "");
+    setAssignedTo(st.assigned_to || "");
+
+    const tMedia = st.media && typeof st.media === "object" && st.media[st.id]
+      ? st.media[st.id]
+      : [];
+    setExistingMedia(Array.isArray(tMedia) ? tMedia : []);
+    setNewMediaFiles(null);
+    setErrorMsg("");
+
+    // Reset AI helper states
+    setShowAiHelper(false);
+    setAiQuery("");
+    setAiTextInput("");
+    setAiSuggestions([]);
+    setAiError("");
+  };
+
   // Notifications State (Mock notifications)
   const [notifications, setNotifications] = useState([
     { id: 1, text: `Milestone "${milestone.title}" tasks page is active.`, read: false, time: "Just now" },
     { id: 2, text: `Loaded ${initialTasks.length} tasks and ${initialSubtasks.length} subtasks.`, read: true, time: "5 mins ago" },
   ]);
 
+
+  // Description point editing helpers
+  const handleUpdatePoint = (index: number, val: string) => {
+    setDescriptionPoints(prev => {
+      const copy = [...prev];
+      copy[index] = val;
+      return copy;
+    });
+  };
+
+  const handleDeletePoint = (index: number) => {
+    setDescriptionPoints(prev => {
+      if (prev.length <= 1) {
+        return [""]; // Keep at least one empty point
+      }
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  const handleAddPoint = () => {
+    setDescriptionPoints(prev => [...prev, ""]);
+  };
+
+  // AI Suggestions Generation trigger
+  const handleGenerateAiSuggestions = async (queryText: string) => {
+    const item = activeSubtask || activeTask;
+    if (!item) return;
+
+    setIsGeneratingAi(true);
+    setAiError("");
+
+    try {
+      const res = await generateCompletionSuggestionsAction(
+        project.id,
+        item.id,
+        activeSubtask ? "subtask" : "task",
+        queryText
+      );
+
+      if (res.error) {
+        setAiError(res.error);
+      } else if (res.suggestions) {
+        setAiSuggestions(res.suggestions);
+      }
+    } catch (err) {
+      console.error(err);
+      setAiError("Failed to generate completion suggestions. Please try again.");
+    } finally {
+      setIsGeneratingAi(false);
+    }
+  };
+
   // Open modals helper
   const openAddTaskModal = () => {
     setTitle("");
-    setDescription("");
+    setDescriptionPoints([""]);
+
     setPriority("medium");
     setStatus("todo");
     setDeadline("");
@@ -143,7 +264,8 @@ export default function MilestoneTasksClient({
 
   const openAddSubtaskModal = () => {
     setTitle("");
-    setDescription("");
+    setDescriptionPoints([""]);
+
     setPriority("medium");
     setStatus("todo");
     setDeadline("");
@@ -154,21 +276,11 @@ export default function MilestoneTasksClient({
   };
 
   const openEditTaskModal = (task: Task) => {
-    setTitle(task.title);
-    setDescription(formatDescriptionToText(task.description));
-    setPriority(task.priority);
-    setStatus(task.status);
-    setDeadline(task.deadline ? new Date(task.deadline).toISOString().split("T")[0] : "");
-    setAssignedTo(task.assigned_to || "");
-
-    const tMedia = task.media && typeof task.media === "object" && task.media[task.id]
-      ? task.media[task.id]
-      : [];
-    setExistingMedia(Array.isArray(tMedia) ? tMedia : []);
-    setNewMediaFiles(null);
-
-    setErrorMsg("");
-    setShowEditTaskModal(task);
+    if (task.type === "subtask") {
+      selectSubtask(task);
+    } else {
+      selectTask(task);
+    }
   };
 
   // Submit Task Creation
@@ -181,6 +293,8 @@ export default function MilestoneTasksClient({
 
     setIsSubmitting(true);
     setErrorMsg("");
+
+    const description = descriptionPoints.filter(p => p.trim() !== "").join("\n");
 
     const formData = new FormData();
     formData.append("projectId", project.id);
@@ -227,6 +341,8 @@ export default function MilestoneTasksClient({
     setIsSubmitting(true);
     setErrorMsg("");
 
+    const description = descriptionPoints.filter(p => p.trim() !== "").join("\n");
+
     const formData = new FormData();
     formData.append("projectId", project.id);
     formData.append("milestoneId", milestone.id);
@@ -260,7 +376,8 @@ export default function MilestoneTasksClient({
   // Submit Task/Subtask Update
   const handleUpdateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!showEditTaskModal) return;
+    const item = activeSubtask || activeTask;
+    if (!item) return;
     if (!title.trim()) {
       setErrorMsg("Title is required");
       return;
@@ -269,8 +386,10 @@ export default function MilestoneTasksClient({
     setIsSubmitting(true);
     setErrorMsg("");
 
+    const description = descriptionPoints.filter(p => p.trim() !== "").join("\n");
+
     const formData = new FormData();
-    formData.append("taskId", showEditTaskModal.id);
+    formData.append("taskId", item.id);
     formData.append("projectId", project.id);
     formData.append("milestoneId", milestone.id);
     formData.append("title", title);
@@ -294,13 +413,16 @@ export default function MilestoneTasksClient({
       setErrorMsg(res.error);
     } else {
       const updated = res.task as Task;
-      if (activeTask && activeTask.id === updated.id) {
-        setActiveTask(updated);
-      }
       if (activeSubtask && activeSubtask.id === updated.id) {
         setActiveSubtask(updated);
+      } else if (activeTask && activeTask.id === updated.id) {
+        setActiveTask(updated);
       }
-      setShowEditTaskModal(null);
+      setNewMediaFiles(null);
+      setNotifications(prev => [
+        { id: Date.now(), text: `"${title}" saved successfully.`, read: false, time: "Just now" },
+        ...prev
+      ]);
       startTransition(() => {
         router.refresh();
       });
@@ -321,7 +443,6 @@ export default function MilestoneTasksClient({
       } else if (activeSubtask?.id === taskId) {
         setActiveSubtask(null);
       }
-      setShowEditTaskModal(null);
       startTransition(() => {
         router.refresh();
       });
@@ -344,18 +465,20 @@ export default function MilestoneTasksClient({
     }
 
     const nextTask = initialTasks[nextIndex];
-    setActiveTask(nextTask);
 
     if (activeSubtask) {
       // Find subtasks of the next task
       const nextSubtasks = initialSubtasks.filter(st => st.parent_task_id === nextTask.id);
       if (nextSubtasks.length > 0) {
         // Switch to the first subtask of the next task
-        setActiveSubtask(nextSubtasks[0]);
+        setActiveTask(nextTask);
+        selectSubtask(nextSubtasks[0]);
       } else {
         // Fall back to showing the main task view since there are no subtasks
-        setActiveSubtask(null);
+        selectTask(nextTask);
       }
+    } else {
+      selectTask(nextTask);
     }
   };
 
@@ -636,8 +759,7 @@ export default function MilestoneTasksClient({
                     <div 
                       key={task.id}
                       onClick={() => {
-                        setActiveTask(task);
-                        setActiveSubtask(null);
+                        selectTask(task);
                       }}
                       className={`group bg-card/85 backdrop-blur-md border rounded-3xl p-6 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col gap-4 relative overflow-hidden cursor-pointer ${
                         activeTask?.id === task.id ? "border-marmot-orange shadow-inner" : "border-border hover:border-marmot-orange/40"
@@ -764,430 +886,551 @@ export default function MilestoneTasksClient({
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 30, stiffness: 220 }}
-              className="fixed right-0 top-0 bottom-0 w-full md:w-[60vw] bg-card border-l border-border shadow-2xl z-50 flex flex-col h-screen overflow-hidden"
+              className="fixed right-0 top-0 bottom-0 w-full md:w-[60vw] bg-card border-l border-border shadow-2xl z-50 flex flex-col h-screen overflow-hidden relative"
             >
               
-              {/* STATE 1: VIEWING TASK DETAILS & ITS SUBTASKS LIST */}
-              {!activeSubtask ? (
-                <div className="flex flex-col h-full p-6 space-y-6">
-                  
-                  {/* Sidebar Header */}
-                  <div className="flex items-center justify-between pb-4 border-b border-border">
-                    <div className="flex items-center gap-2">
-                      <Layers className="w-5 h-5 text-marmot-orange" />
-                      <h3 className="text-xl font-heading font-extrabold text-foreground tracking-tight">
-                        Task Dashboard
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {/* Left/Right controls (matching Image 2) */}
-                      <div className="flex items-center gap-1 bg-muted/40 p-1.5 rounded-xl border border-border shrink-0 mr-2">
+              <form onSubmit={handleUpdateTask} className="flex flex-col h-full overflow-hidden relative">
+                {/* Header */}
+                <div className="flex items-center justify-between p-6 pb-4 border-b border-border shrink-0 bg-card gap-4">
+                  <div className="flex flex-col gap-1 min-w-0">
+                    {activeSubtask ? (
+                      <>
                         <button 
-                          onClick={() => handleCycleTask("prev")}
-                          className="p-1.5 hover:bg-card text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                          title="Previous Task"
+                          type="button"
+                          onClick={() => {
+                            setActiveSubtask(null);
+                            selectTask(activeTask);
+                          }}
+                          className="flex items-center gap-1 text-xs text-marmot-teal hover:underline font-bold transition-all cursor-pointer bg-transparent border-none p-0"
                         >
-                          <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          Back to Task Details
                         </button>
-                        <button 
-                          onClick={() => handleCycleTask("next")}
-                          className="p-1.5 hover:bg-card text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                          title="Next Task"
-                        >
-                          <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-                        </button>
-                      </div>
-
-                      <button 
-                        onClick={() => openEditTaskModal(activeTask)}
-                        className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                        title="Edit Task"
-                      >
-                        <Edit className="w-4.5 h-4.5" />
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteTask(activeTask.id)}
-                        className="p-2 hover:bg-muted text-muted-foreground hover:text-destructive rounded-lg transition-colors cursor-pointer"
-                        title="Delete Task"
-                      >
-                        <Trash2 className="w-4.5 h-4.5" />
-                      </button>
-                      <button 
-                        onClick={() => setActiveTask(null)}
-                        className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Task Specific Details */}
-                  <div className="space-y-4">
-                    <h2 className="text-2xl font-heading font-extrabold text-foreground group-hover:text-marmot-orange transition-colors">
-                      {activeTask.title}
-                    </h2>
-                    <div className="bg-muted/10 border border-border p-4 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
-                      {parseDescription(activeTask.description).length > 0 ? (
-                        <ul className="list-disc pl-5 space-y-1.5">
-                          {parseDescription(activeTask.description).map((point, index) => (
-                            <li key={index}>{point}</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <span className="italic text-muted-foreground/75">No detailed description provided.</span>
-                      )}
-                    </div>
-
-                    {/* Media display list for Task */}
-                    {(() => {
-                      const tMedia = activeTask.media && typeof activeTask.media === "object" && activeTask.media[activeTask.id]
-                        ? activeTask.media[activeTask.id]
-                        : [];
-                      if (Array.isArray(tMedia) && tMedia.length > 0) {
-                        return (
-                          <div className="space-y-1.5 pt-2">
-                            <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest block">Attachments</span>
-                            <div className="flex flex-wrap gap-2">
-                              {tMedia.map((url: string, index: number) => {
-                                const name = url.split("/").pop() || `Attachment ${index + 1}`;
-                                const isImg = /\.(jpg|jpeg|png|gif|webp)$/i.test(url);
-                                return (
-                                  <a
-                                    key={index}
-                                    href={url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex items-center gap-1.5 bg-muted/60 border border-border px-2.5 py-1.5 rounded-xl text-xs font-bold hover:bg-muted transition-colors text-foreground shadow-sm"
-                                  >
-                                    {isImg ? (
-                                      <div className="relative w-5 h-5 rounded overflow-hidden shrink-0 border border-border">
-                                        <Image src={url} alt={name} fill className="object-cover" unoptimized />
-                                      </div>
-                                    ) : (
-                                      <FolderGit2 className="w-3.5 h-3.5 text-marmot-orange shrink-0" />
-                                    )}
-                                    <span className="truncate max-w-[150px]">{name.substring(name.indexOf("-") + 1)}</span>
-                                  </a>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      }
-                      return null;
-                    })()}
-
-                    {/* Metadata Grid */}
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-2xl bg-muted/20 border border-border text-xs font-semibold">
-                      <div className="space-y-1">
-                        <span className="text-muted-foreground uppercase tracking-widest text-[9px] block">Deadline</span>
-                        <span className="text-foreground font-bold flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-marmot-orange" />
-                          {formatDate(activeTask.deadline)}
-                        </span>
-                      </div>
-                      <div className="space-y-1">
-                        <span className="text-muted-foreground uppercase tracking-widest text-[9px] block">Priority</span>
-                        <span className={`px-2 py-0.5 rounded-md border text-[9px] font-bold uppercase tracking-wider inline-block ${
-                          activeTask.priority === "high" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
-                          activeTask.priority === "low" ? "bg-blue-500/5 border-blue-500/20 text-blue-500" :
-                          "bg-amber-500/5 border-amber-500/20 text-amber-500"
-                        }`}>
-                          {activeTask.priority}
-                        </span>
-                      </div>
-                      <div className="space-y-1">
-                        <span className="text-muted-foreground uppercase tracking-widest text-[9px] block">Status</span>
-                        <span className={`px-2 py-0.5 rounded-md border text-[9px] font-bold uppercase tracking-wider inline-block ${
-                          activeTask.status === "done" ? "bg-emerald-500/5 border-emerald-500/20 text-emerald-500" :
-                          activeTask.status === "in_progress" ? "bg-sky-500/5 border-sky-500/20 text-sky-500" :
-                          activeTask.status === "blocked" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
-                          "bg-zinc-500/5 border-zinc-500/20 text-zinc-500"
-                        }`}>
-                          {activeTask.status === "in_progress" ? "In Progress" : activeTask.status}
-                        </span>
-                      </div>
-                      <div className="space-y-1">
-                        <span className="text-muted-foreground uppercase tracking-widest text-[9px] block">Assigned To</span>
-                        <span className="text-foreground font-bold flex items-center gap-1">
-                          <User className="w-3.5 h-3.5 text-marmot-teal" />
-                          {getMemberName(activeTask.assigned_to)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Subtask Listing Area (Wireframe 1 Right Sidebar) */}
-                  <div className="flex-1 overflow-hidden flex flex-col space-y-4">
-                    <div className="flex items-center justify-between border-t border-border pt-4 shrink-0">
-                      <h4 className="text-sm font-bold uppercase tracking-widest text-foreground flex items-center gap-2">
-                        <CheckSquare className="w-4.5 h-4.5 text-marmot-orange" />
-                        Subtasks
-                      </h4>
-                      <button
-                        onClick={openAddSubtaskModal}
-                        className="flex items-center gap-1.5 px-3 py-1.5 border border-marmot-orange/40 hover:bg-marmot-orange hover:text-white rounded-xl transition-all text-xs font-bold text-marmot-orange cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add Subtask
-                      </button>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto pr-1 -mr-1 scrollbar-thin space-y-3 pb-4">
-                      {initialSubtasks.filter(st => st.parent_task_id === activeTask.id).length === 0 ? (
-                        <div className="p-8 rounded-2xl bg-muted/10 border border-border/60 text-center space-y-2">
-                          <Info className="w-8 h-8 text-muted-foreground/60 mx-auto" />
-                          <h5 className="text-sm font-bold text-foreground">No subtasks defined yet</h5>
-                          <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
-                            Subtasks help break down complex steps. Click the button above to add the first subtask for this task.
-                          </p>
+                        <div className="flex items-center gap-2 mt-1.5">
+                          <Layers className="w-5 h-5 text-marmot-teal" />
+                          <h3 className="text-xl font-heading font-extrabold text-foreground tracking-tight truncate">
+                            Subtask Details
+                          </h3>
                         </div>
-                      ) : (
-                        initialSubtasks
-                          .filter(st => st.parent_task_id === activeTask.id)
-                          .map((st) => (
-                            <div 
-                              key={st.id}
-                              onClick={() => setActiveSubtask(st)}
-                              className="group p-4 bg-muted/20 border border-border/80 rounded-2xl hover:border-marmot-teal/50 hover:bg-muted/40 transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4"
-                            >
-                              <div className="space-y-1">
-                                <span className="font-bold text-sm text-foreground group-hover:text-marmot-teal transition-colors block">
-                                  {st.title}
-                                </span>
-                                <div className="text-xs text-muted-foreground line-clamp-1">
-                                  {parseDescription(st.description).length > 0 ? (
-                                    <span>{parseDescription(st.description)[0]}</span>
-                                  ) : (
-                                    <span className="italic text-muted-foreground/75">No description provided.</span>
-                                  )}
-                                </div>
-                              </div>
+                        <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider block truncate">
+                          Parent Task: <span className="text-foreground/90 font-bold lowercase">{activeTask.title}</span>
+                        </span>
+                      </>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <Layers className="w-5 h-5 text-marmot-orange" />
+                        <h3 className="text-xl font-heading font-extrabold text-foreground tracking-tight truncate">
+                          Task Dashboard
+                        </h3>
+                      </div>
+                    )}
+                  </div>
 
-                              {/* Subtask attributes (Wireframe 1) */}
-                              <div className="flex items-center gap-3 shrink-0 text-[10px] font-semibold text-foreground/80">
-                                <span>{formatDate(st.deadline)}</span>
-                                <span className={`px-1.5 py-0.5 rounded border ${
-                                  st.priority === "high" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
-                                  st.priority === "low" ? "bg-blue-500/5 border-blue-500/20 text-blue-500" :
-                                  "bg-amber-500/5 border-amber-500/20 text-amber-500"
-                                }`}>
-                                  {st.priority}
-                                </span>
-                                <span className={`px-1.5 py-0.5 rounded border ${
-                                  st.status === "done" ? "bg-emerald-500/5 border-emerald-500/20 text-emerald-500" :
-                                  st.status === "in_progress" ? "bg-sky-500/5 border-sky-500/20 text-sky-500" :
-                                  st.status === "blocked" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
-                                  "bg-zinc-500/5 border-zinc-500/20 text-zinc-500"
-                                }`}>
-                                  {st.status === "in_progress" ? "In Progress" : st.status}
-                                </span>
-                              </div>
-                            </div>
-                          ))
-                      )}
+                  {/* AI Button in the same horizontal space between title and controls */}
+                  <button
+                    type="button"
+                    onClick={() => setShowAiHelper(true)}
+                    className="px-3.5 py-1.5 rounded-xl bg-marmot-orange hover:bg-marmot-orange/90 text-white font-heading font-extrabold text-xs shadow-sm hover:shadow transition-all hover:scale-105 flex items-center gap-1.5 cursor-pointer border-none shrink-0"
+                    title="AI Spec Assistant"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                    AI
+                  </button>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {/* Arrow controls (cycling only tasks!) */}
+                    <div className="flex items-center gap-1 bg-muted/40 p-1.5 rounded-xl border border-border shrink-0 mr-2">
+                      <button 
+                        type="button"
+                        onClick={() => handleCycleTask("prev")}
+                        className="p-1.5 hover:bg-card text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
+                        title="Previous Task"
+                      >
+                        <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={() => handleCycleTask("next")}
+                        className="p-1.5 hover:bg-card text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
+                        title="Next Task"
+                      >
+                        <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                      </button>
                     </div>
+
+                    <button 
+                      type="button"
+                      onClick={() => handleDeleteTask(activeSubtask ? activeSubtask.id : activeTask.id)}
+                      className="p-2 hover:bg-muted text-muted-foreground hover:text-destructive rounded-lg transition-colors cursor-pointer"
+                      title={activeSubtask ? "Delete Subtask" : "Delete Task"}
+                    >
+                      <Trash2 className="w-4.5 h-4.5" />
+                    </button>
+                    
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        setActiveTask(null);
+                        setActiveSubtask(null);
+                      }}
+                      className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
                   </div>
                 </div>
-              ) : (
-                
-                // STATE 2: VIEWING SUBTASK DETAILS WITH LEFT/RIGHT SWITCHER (Wireframe 2)
-                <div className="flex flex-col h-full p-6 space-y-6">
-                  
-                  {/* Header containing the Switching Carousel Arrows (Wireframe 2) */}
-                  <div className="flex items-center justify-between pb-4 border-b border-border">
-                    <div className="flex flex-col">
-                      {/* Back breadcrumb button */}
-                      <button 
-                        onClick={() => setActiveSubtask(null)}
-                        className="flex items-center gap-1 text-xs text-marmot-teal hover:underline font-bold transition-all cursor-pointer"
+
+                {/* Main Scrollable Content Body */}
+                <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin pb-24 relative">
+                  {errorMsg && (
+                    <div className="p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-xs font-semibold animate-in slide-in-from-top-2">
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  {/* Title Field */}
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest block">Title</label>
+                    <input
+                      type="text"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      required
+                      placeholder="Title"
+                      className="w-full text-xl font-heading font-extrabold text-foreground bg-muted/20 border border-border/80 focus:border-marmot-orange focus:ring-1 focus:ring-marmot-orange rounded-xl px-3.5 py-2.5 outline-none transition-all"
+                    />
+                  </div>
+
+                  {/* Properties Selectors (Single row layout!) */}
+                  <div className="grid grid-cols-3 gap-4 bg-muted/10 border border-border/60 p-4 rounded-2xl">
+                    {/* Status select */}
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider block">Status</label>
+                      <select
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value as any)}
+                        className="w-full px-2 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground focus:ring-1 focus:ring-marmot-orange focus:border-marmot-orange outline-none cursor-pointer"
                       >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        Back to Task Details
-                      </button>
-                      <h4 className="text-xs font-extrabold uppercase text-muted-foreground tracking-widest mt-1.5">
-                        Task: <span className="text-foreground/90 font-bold lowercase">{activeTask.title}</span>
-                      </h4>
+                        <option value="todo">Todo</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="done">Completed</option>
+                        <option value="blocked">Blocked</option>
+                      </select>
                     </div>
 
-                    {/* Carousel Swapping arrows (Wireframe 2) */}
-                    <div className="flex items-center gap-4">
-                      
-                      {/* Left/Right controls (cycling tasks!) */}
-                      <div className="flex items-center gap-1 bg-muted/40 p-1.5 rounded-xl border border-border shrink-0">
-                        <button 
-                          onClick={() => handleCycleTask("prev")}
-                          className="p-1.5 hover:bg-card text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                          title="Previous Task"
-                        >
-                          <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
-                        </button>
-                        <button 
-                          onClick={() => handleCycleTask("next")}
-                          className="p-1.5 hover:bg-card text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                          title="Next Task"
-                        >
-                          <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-                        </button>
-                      </div>
+                    {/* Priority select */}
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider block">Priority</label>
+                      <select
+                        value={priority}
+                        onChange={(e) => setPriority(e.target.value as any)}
+                        className="w-full px-2 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground focus:ring-1 focus:ring-marmot-orange focus:border-marmot-orange outline-none cursor-pointer"
+                      >
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                      </select>
+                    </div>
 
-                      {/* Edit/Delete options */}
-                      <div className="flex items-center gap-1.5 border-l border-border pl-3">
-                        <button 
-                          onClick={() => openEditTaskModal(activeSubtask)}
-                          className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                          title="Edit Subtask"
-                        >
-                          <Edit className="w-4.5 h-4.5" />
-                        </button>
-                        <button 
-                          onClick={() => handleDeleteTask(activeSubtask.id)}
-                          className="p-2 hover:bg-muted text-muted-foreground hover:text-destructive rounded-lg transition-colors cursor-pointer"
-                          title="Delete Subtask"
-                        >
-                          <Trash2 className="w-4.5 h-4.5" />
-                        </button>
-                        <button 
-                          onClick={() => {
-                            setActiveTask(null);
-                            setActiveSubtask(null);
-                          }}
-                          className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                        >
-                          <X className="w-5 h-5" />
-                        </button>
-                      </div>
+                    {/* Deadline input */}
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider block">Deadline</label>
+                      <input
+                        type="date"
+                        value={deadline}
+                        onChange={(e) => setDeadline(e.target.value)}
+                        className="w-full px-2 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground focus:ring-1 focus:ring-marmot-orange focus:border-marmot-orange outline-none cursor-pointer"
+                      />
                     </div>
                   </div>
 
-                  {/* Subtask Description Content (Wireframe 2) */}
-                  <div className="flex-1 overflow-y-auto pr-1 -mr-1 scrollbar-thin space-y-6">
+                  {/* Assigned To Row layout */}
+                  <div className="flex items-center justify-between bg-muted/10 border border-border/60 p-4 rounded-2xl">
+                    <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider">Assigned To</span>
+                    <select
+                      value={assignedTo || "unassigned"}
+                      onChange={(e) => setAssignedTo(e.target.value)}
+                      className="w-48 px-3 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground focus:ring-1 focus:ring-marmot-orange focus:border-marmot-orange outline-none cursor-pointer"
+                    >
+                      <option value="unassigned">Unassigned</option>
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Description Points (Editable Text Inputs) */}
+                  <div className="space-y-3">
+                    <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest block">Description Points</span>
                     <div className="space-y-2">
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-5 h-5 text-marmot-teal" />
-                        <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest">
-                          Subtask Details
-                        </span>
-                      </div>
-                      <h2 className="text-2xl font-heading font-extrabold text-foreground">
-                        {activeSubtask.title}
-                      </h2>
+                      {descriptionPoints.map((point, index) => (
+                        <div key={index} className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground font-bold w-4 shrink-0">{index + 1}.</span>
+                          <input
+                            type="text"
+                            value={point}
+                            onChange={(e) => handleUpdatePoint(index, e.target.value)}
+                            placeholder={`Description Point #${index + 1}`}
+                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-muted/20 border border-border/80 focus:border-marmot-orange focus:ring-1 focus:ring-marmot-orange outline-none text-sm text-foreground"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePoint(index)}
+                            className="p-2 text-muted-foreground hover:text-rose-500 rounded-xl transition-all cursor-pointer bg-transparent border-none"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddPoint}
+                      className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-marmot-orange hover:bg-marmot-orange/10 rounded-xl transition-all cursor-pointer mt-1 bg-transparent border-none"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Point
+                    </button>
+                  </div>
+
+                  {/* Media / Attachments Section */}
+                  <div className="space-y-3 pt-4 border-t border-border/60">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest animate-fade-in">Media:</span>
+                      <label className="flex items-center gap-1.5 px-3 py-1.5 border border-marmot-orange/40 hover:bg-marmot-orange hover:text-white rounded-xl transition-all text-xs font-bold text-marmot-orange cursor-pointer">
+                        <Plus className="w-3.5 h-3.5" /> Upload Media
+                        <input
+                          type="file"
+                          multiple
+                          onChange={(e) => setNewMediaFiles(e.target.files)}
+                          className="hidden"
+                        />
+                      </label>
                     </div>
 
-                    <div className="space-y-2.5">
-                      <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest block">Description</span>
-                      <div className="p-4 bg-muted/20 border border-border rounded-2xl text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap">
-                        {parseDescription(activeSubtask.description).length > 0 ? (
-                          <ul className="list-disc pl-5 space-y-1.5">
-                            {parseDescription(activeSubtask.description).map((point, index) => (
-                              <li key={index}>{point}</li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <span className="italic text-muted-foreground/75">No specific subtask details set.</span>
-                        )}
-                      </div>
-
-                      {/* Media display list for Subtask */}
-                      {(() => {
-                        const stMedia = activeSubtask.media && typeof activeSubtask.media === "object" && activeSubtask.media[activeSubtask.id]
-                          ? activeSubtask.media[activeSubtask.id]
-                          : [];
-                        if (Array.isArray(stMedia) && stMedia.length > 0) {
+                    {/* Horizontal w-16 h-16 previews grid */}
+                    {(existingMedia.length > 0 || (newMediaFiles && newMediaFiles.length > 0)) ? (
+                      <div className="flex flex-wrap gap-3 p-3 border border-border/60 bg-muted/10 rounded-2xl animate-fade-in">
+                        {/* Existing Media previews */}
+                        {existingMedia.map((url, index) => {
+                          const isImg = /\.(jpg|jpeg|png|gif|webp)$/i.test(url);
+                          const name = url.split("/").pop() || `Attachment ${index + 1}`;
                           return (
-                            <div className="space-y-1.5 pt-2">
-                              <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest block">Attachments</span>
-                              <div className="flex flex-wrap gap-2">
-                                {stMedia.map((url: string, index: number) => {
-                                  const name = url.split("/").pop() || `Attachment ${index + 1}`;
-                                  const isImg = /\.(jpg|jpeg|png|gif|webp)$/i.test(url);
-                                  return (
-                                    <a
-                                      key={index}
-                                      href={url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="flex items-center gap-1.5 bg-muted/60 border border-border px-2.5 py-1.5 rounded-xl text-xs font-bold hover:bg-muted transition-colors text-foreground shadow-sm"
-                                    >
-                                      {isImg ? (
-                                        <div className="relative w-5 h-5 rounded overflow-hidden shrink-0 border border-border">
-                                          <Image src={url} alt={name} fill className="object-cover" unoptimized />
-                                        </div>
-                                      ) : (
-                                        <FolderGit2 className="w-3.5 h-3.5 text-marmot-orange shrink-0" />
-                                      )}
-                                      <span className="truncate max-w-[150px]">{name.substring(name.indexOf("-") + 1)}</span>
-                                    </a>
-                                  );
-                                })}
-                              </div>
+                            <div key={`existing-${index}`} className="relative group w-16 h-16 rounded-xl overflow-hidden border border-border bg-card shrink-0">
+                              {isImg ? (
+                                <Image src={url} alt="Media preview" fill className="object-cover" unoptimized />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center text-[10px] font-bold text-muted-foreground p-1 text-center truncate">
+                                  <FolderGit2 className="w-5 h-5 text-marmot-orange mb-1 shrink-0" />
+                                  <span className="truncate max-w-[50px]">{name.substring(name.indexOf("-") + 1)}</span>
+                                </div>
+                              )}
+                              {/* Hover Delete overlay */}
+                              <button
+                                type="button"
+                                onClick={() => setExistingMedia(prev => prev.filter((_, i) => i !== index))}
+                                className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white cursor-pointer bg-transparent border-none"
+                              >
+                                <Trash2 className="w-4 h-4 text-rose-500" />
+                              </button>
                             </div>
                           );
-                        }
-                        return null;
-                      })()}
-                    </div>
+                        })}
 
-                    {/* Metadata attributes fields list (Wireframe 2) */}
-                    <div className="space-y-3.5 border-t border-border pt-6 max-w-sm">
-                      
-                      {/* Deadline field */}
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                          <Calendar className="w-4 h-4 text-marmot-orange" />
-                          Deadline
-                        </span>
-                        <span className="text-xs font-extrabold text-foreground bg-muted/30 border border-border px-3 py-1.5 rounded-xl">
-                          {formatDate(activeSubtask.deadline)}
-                        </span>
+                        {/* New Media previews */}
+                        {newMediaFiles && Array.from(newMediaFiles).map((file, index) => {
+                          const isImg = /\.(jpg|jpeg|png|gif|webp)$/i.test(file.name);
+                          const tempUrl = isImg ? URL.createObjectURL(file) : null;
+                          return (
+                            <div key={`new-${index}`} className="relative group w-16 h-16 rounded-xl overflow-hidden border border-marmot-orange bg-card shrink-0">
+                              {tempUrl ? (
+                                <Image src={tempUrl} alt="New media preview" fill className="object-cover" />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center text-[10px] font-bold text-muted-foreground p-1 text-center truncate">
+                                  <FolderGit2 className="w-5 h-5 text-marmot-orange mb-1 shrink-0" />
+                                  <span className="truncate max-w-[50px]">{file.name}</span>
+                                </div>
+                              )}
+                              <div className="absolute top-0 right-0 bg-marmot-orange text-white text-[8px] font-extrabold px-1 rounded-bl">NEW</div>
+                              {/* Hover X overlay */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const dt = new DataTransfer();
+                                  for (let i = 0; i < newMediaFiles.length; i++) {
+                                    if (i !== index) dt.items.add(newMediaFiles[i]);
+                                  }
+                                  setNewMediaFiles(dt.files.length > 0 ? dt.files : null);
+                                }}
+                                className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white cursor-pointer bg-transparent border-none"
+                              >
+                                <X className="w-4 h-4 text-white" />
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
-
-                      {/* Priority field */}
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                          <AlertCircle className="w-4 h-4 text-marmot-orange" />
-                          Priority
-                        </span>
-                        <span className={`px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-xl border ${
-                          activeSubtask.priority === "high" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
-                          activeSubtask.priority === "low" ? "bg-blue-500/5 border-blue-500/20 text-blue-500" :
-                          "bg-amber-500/5 border-amber-500/20 text-amber-500"
-                        }`}>
-                          {activeSubtask.priority}
-                        </span>
+                    ) : (
+                      <div className="text-center py-4 text-xs text-muted-foreground italic border border-dashed border-border rounded-2xl bg-muted/5">
+                        No attachments uploaded.
                       </div>
-
-                      {/* Status field */}
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                          <Clock className="w-4 h-4 text-marmot-orange" />
-                          Status
-                        </span>
-                        <span className={`px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-xl border ${
-                          activeSubtask.status === "done" ? "bg-emerald-500/5 border-emerald-500/20 text-emerald-500" :
-                          activeSubtask.status === "in_progress" ? "bg-sky-500/5 border-sky-500/20 text-sky-500" :
-                          activeSubtask.status === "blocked" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
-                          "bg-zinc-500/5 border-zinc-500/20 text-zinc-500"
-                        }`}>
-                          {activeSubtask.status === "in_progress" ? "In Progress" : activeSubtask.status}
-                        </span>
-                      </div>
-
-                      {/* Assigned to field */}
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                          <UserCheck className="w-4 h-4 text-marmot-orange" />
-                          Assigned To
-                        </span>
-                        <span className="text-xs font-extrabold text-foreground bg-muted/30 border border-border px-3 py-1.5 rounded-xl">
-                          {getMemberName(activeSubtask.assigned_to)}
-                        </span>
-                      </div>
-
-                    </div>
+                    )}
                   </div>
+
+                  {/* Subtask Listing (Task Dashboard only) */}
+                  {!activeSubtask && (
+                    <div className="space-y-3 pt-4 border-t border-border/60">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest flex items-center gap-1.5">
+                          <CheckSquare className="w-4.5 h-4.5 text-marmot-orange" />
+                          Subtasks
+                        </span>
+                        <button
+                          type="button"
+                          onClick={openAddSubtaskModal}
+                          className="flex items-center gap-1.5 px-3 py-1.5 border border-marmot-orange/40 hover:bg-marmot-orange hover:text-white rounded-xl transition-all text-xs font-bold text-marmot-orange cursor-pointer bg-transparent"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add Subtask
+                        </button>
+                      </div>
+
+                      {/* Render naturally without height constraints (scrollable with the parent) */}
+                      <div className="space-y-2.5 pr-1">
+                        {initialSubtasks.filter(st => st.parent_task_id === activeTask.id).length === 0 ? (
+                          <div className="p-6 rounded-2xl bg-muted/10 border border-border/60 text-center space-y-2">
+                            <Info className="w-8 h-8 text-muted-foreground/60 mx-auto" />
+                            <h5 className="text-sm font-bold text-foreground">No subtasks defined yet</h5>
+                            <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                              Subtasks help break down complex steps. Click the button above to add the first subtask for this task.
+                            </p>
+                          </div>
+                        ) : (
+                          initialSubtasks
+                            .filter(st => st.parent_task_id === activeTask.id)
+                            .map((st) => (
+                              <div 
+                                key={st.id}
+                                onClick={() => selectSubtask(st)}
+                                className="group p-4 bg-muted/20 border border-border/80 rounded-2xl hover:border-marmot-teal/50 hover:bg-muted/40 transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4"
+                              >
+                                <div className="space-y-1 min-w-0 flex-1">
+                                  <span className="font-bold text-sm text-foreground group-hover:text-marmot-teal transition-colors block truncate">
+                                    {st.title}
+                                  </span>
+                                  <div className="text-xs text-muted-foreground truncate">
+                                    {parseDescription(st.description).length > 0 ? (
+                                      <span>{parseDescription(st.description)[0]}</span>
+                                    ) : (
+                                      <span className="italic text-muted-foreground/75">No description provided.</span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-3 shrink-0 text-[10px] font-semibold text-foreground/80">
+                                  <span>{formatDate(st.deadline)}</span>
+                                  <span className={`px-1.5 py-0.5 rounded border ${
+                                    st.priority === "high" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
+                                    st.priority === "low" ? "bg-blue-500/5 border-blue-500/20 text-blue-500" :
+                                    "bg-amber-500/5 border-amber-500/20 text-amber-500"
+                                  }`}>
+                                    {st.priority}
+                                  </span>
+                                  <span className={`px-1.5 py-0.5 rounded border ${
+                                    st.status === "done" ? "bg-emerald-500/5 border-emerald-500/20 text-emerald-500" :
+                                    st.status === "in_progress" ? "bg-sky-500/5 border-sky-500/20 text-sky-500" :
+                                    st.status === "blocked" ? "bg-rose-500/5 border-rose-500/20 text-rose-500" :
+                                    "bg-zinc-500/5 border-zinc-500/20 text-zinc-500"
+                                  }`}>
+                                    {st.status === "in_progress" ? "In Progress" : st.status}
+                                  </span>
+                                </div>
+                              </div>
+                            ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+
                 </div>
-              )}
+
+                {/* Sticky/Static Bottom Actions Pinned Bar */}
+                <div className="border-t border-border bg-card/95 backdrop-blur-md px-6 py-4 flex items-center justify-end gap-3 shrink-0 z-40">
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      const item = activeSubtask || activeTask;
+                      if (item) {
+                        if (activeSubtask) {
+                          selectSubtask(item);
+                        } else {
+                          selectTask(item);
+                        }
+                      }
+                    }}
+                    className="px-5 py-2.5 rounded-xl border border-border text-xs font-bold hover:bg-muted transition-colors cursor-pointer text-foreground bg-transparent"
+                  >
+                    Reset Changes
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="px-6 py-2.5 rounded-xl bg-marmot-orange hover:bg-marmot-orange/90 text-white font-bold text-xs shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Saving...
+                      </>
+                    ) : (
+                      "Save Changes"
+                    )}
+                  </button>
+                </div>
+
+                {/* ========================================================== */}
+                {/* AI SPEC ASSISTANT SLIDING DRAWER OVERLAY (covers bottom 70%) */}
+                {/* ========================================================== */}
+                <AnimatePresence>
+                  {showAiHelper && (
+                    <>
+                      {/* Semi-transparent drawer backdrop */}
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 0.3 }}
+                        exit={{ opacity: 0 }}
+                        onClick={() => setShowAiHelper(false)}
+                        className="absolute inset-0 bg-slate-950/40 z-45"
+                      />
+                      {/* Sliding drawer */}
+                      <motion.div
+                        initial={{ y: "100%" }}
+                        animate={{ y: 0 }}
+                        exit={{ y: "100%" }}
+                        transition={{ type: "spring", damping: 25, stiffness: 200 }}
+                        className="absolute bottom-0 left-0 right-0 h-[70%] bg-card border-t border-border rounded-t-3xl shadow-2xl z-50 flex flex-col overflow-hidden"
+                      >
+                        {/* Drawer Header */}
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0 bg-muted/20">
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="w-5 h-5 text-marmot-orange animate-pulse" />
+                            <h4 className="text-sm font-extrabold text-foreground tracking-tight">AI Specification Assistant</h4>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowAiHelper(false)}
+                            className="p-1 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer bg-transparent border-none"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {/* Drawer Body */}
+                        <div className="flex-1 overflow-y-auto p-5 space-y-4 scrollbar-thin">
+                          {aiError && (
+                            <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-xl text-xs font-semibold">
+                              {aiError}
+                            </div>
+                          )}
+
+                          {/* AI Suggestions Card Grid */}
+                          <div className="space-y-2">
+                            <span className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-widest block">AI Suggestions</span>
+                            {isGeneratingAi ? (
+                              <div className="flex flex-col items-center justify-center py-10 gap-2">
+                                <Loader2 className="w-6 h-6 animate-spin text-marmot-orange" />
+                                <span className="text-xs text-muted-foreground font-semibold">AI Agent is generating specifications...</span>
+                              </div>
+                            ) : aiSuggestions.length === 0 ? (
+                              <div className="text-center py-8 text-xs text-muted-foreground italic border border-dashed border-border rounded-xl">
+                                Click &quot;Help Complete Task&quot; or send a query below to get technical specifications.
+                              </div>
+                            ) : (
+                              <div className="space-y-2 max-h-48 overflow-y-auto scrollbar-thin pr-1">
+                                {aiSuggestions.map((suggestion, index) => (
+                                  <div key={index} className="flex items-center justify-between gap-3 p-3 bg-muted/15 border border-border/80 rounded-xl text-xs font-semibold text-foreground/80 hover:bg-muted/30 transition-all">
+                                    <span className="flex-1 leading-normal">{suggestion}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDescriptionPoints(prev => {
+                                          if (prev.length === 1 && prev[0].trim() === "") {
+                                            return [suggestion];
+                                          }
+                                          return [...prev, suggestion];
+                                        });
+                                      }}
+                                      className="px-2 py-1 bg-marmot-orange/10 hover:bg-marmot-orange text-marmot-orange hover:text-white rounded-lg transition-all text-[10px] font-bold shrink-0 cursor-pointer bg-transparent border-none"
+                                    >
+                                      [Add]
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* User Query Textarea */}
+                          <div className="space-y-1.5 pt-2 border-t border-border/50">
+                            <label className="text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider block">User Query / Context</label>
+                            <textarea
+                              value={aiQuery}
+                              onChange={(e) => setAiQuery(e.target.value)}
+                              placeholder="e.g. Focus on database schemas and relationships..."
+                              rows={2}
+                              className="w-full px-3 py-2 rounded-xl bg-muted/20 border border-border/80 focus:border-marmot-orange focus:ring-1 focus:ring-marmot-orange outline-none text-xs text-foreground placeholder-muted-foreground/60 leading-relaxed resize-none"
+                            />
+                          </div>
+
+                          {/* Help Complete Task Button */}
+                          <button
+                            type="button"
+                            disabled={isGeneratingAi}
+                            onClick={() => handleGenerateAiSuggestions(aiQuery)}
+                            className="w-full py-2.5 bg-marmot-orange hover:bg-marmot-orange/90 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer border-none"
+                          >
+                            {isGeneratingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                            Help Complete Task
+                          </button>
+                        </div>
+
+                        {/* Bottom prompt input bar */}
+                        <div className="p-3 border-t border-border bg-muted/10 shrink-0 flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={aiTextInput}
+                            onChange={(e) => setAiTextInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                if (aiTextInput.trim()) {
+                                  handleGenerateAiSuggestions(aiTextInput);
+                                  setAiTextInput("");
+                                }
+                              }
+                            }}
+                            placeholder="Type a custom prompt for suggestions..."
+                            className="flex-1 px-3.5 py-2 text-xs rounded-xl bg-card border border-border focus:border-marmot-orange focus:ring-1 focus:ring-marmot-orange outline-none text-foreground"
+                          />
+                          <button
+                            type="button"
+                            disabled={isGeneratingAi || !aiTextInput.trim()}
+                            onClick={() => {
+                              handleGenerateAiSuggestions(aiTextInput);
+                              setAiTextInput("");
+                            }}
+                            className="p-2 bg-marmot-orange disabled:opacity-50 text-white rounded-xl shadow-sm hover:shadow-md transition-all flex items-center justify-center shrink-0 cursor-pointer border-none"
+                          >
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </motion.div>
+                    </>
+                  )}
+                </AnimatePresence>
+              </form>
             </motion.div>
           </>
         )}
@@ -1302,14 +1545,46 @@ export default function MilestoneTasksClient({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description</label>
-                <textarea 
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Scope of work details..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm shadow-sm placeholder:text-muted-foreground/60 focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all min-h-[100px] resize-none text-foreground"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description Points</label>
+                  <button
+                    type="button"
+                    onClick={() => setDescriptionPoints([...descriptionPoints, ""])}
+                    className="flex items-center gap-1 text-[11px] font-bold text-marmot-orange hover:text-marmot-orange/80 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Point
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1 scrollbar-thin">
+                  {descriptionPoints.map((point, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <input 
+                        type="text"
+                        value={point}
+                        onChange={(e) => {
+                          const newPoints = [...descriptionPoints];
+                          newPoints[index] = e.target.value;
+                          setDescriptionPoints(newPoints);
+                        }}
+                        placeholder={`Point #${index + 1}`}
+                        className="flex-1 px-3.5 py-2 rounded-xl bg-muted/40 border border-border focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all text-sm text-foreground"
+                      />
+                      {descriptionPoints.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newPoints = descriptionPoints.filter((_, idx) => idx !== index);
+                            setDescriptionPoints(newPoints);
+                          }}
+                          className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -1458,14 +1733,46 @@ export default function MilestoneTasksClient({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description</label>
-                <textarea 
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Subtask details..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm shadow-sm placeholder:text-muted-foreground/60 focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all min-h-[100px] resize-none text-foreground"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description Points</label>
+                  <button
+                    type="button"
+                    onClick={() => setDescriptionPoints([...descriptionPoints, ""])}
+                    className="flex items-center gap-1 text-[11px] font-bold text-marmot-orange hover:text-marmot-orange/80 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Point
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1 scrollbar-thin">
+                  {descriptionPoints.map((point, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <input 
+                        type="text"
+                        value={point}
+                        onChange={(e) => {
+                          const newPoints = [...descriptionPoints];
+                          newPoints[index] = e.target.value;
+                          setDescriptionPoints(newPoints);
+                        }}
+                        placeholder={`Point #${index + 1}`}
+                        className="flex-1 px-3.5 py-2 rounded-xl bg-muted/40 border border-border focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all text-sm text-foreground"
+                      />
+                      {descriptionPoints.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newPoints = descriptionPoints.filter((_, idx) => idx !== index);
+                            setDescriptionPoints(newPoints);
+                          }}
+                          className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -1563,194 +1870,6 @@ export default function MilestoneTasksClient({
                     </>
                   ) : (
                     "Add Subtask"
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================== */}
-      {/* 4. EDIT TASK/SUBTASK MODAL */}
-      {/* ========================================================== */}
-      {showEditTaskModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="bg-card border border-border w-full max-w-lg rounded-3xl p-8 shadow-2xl relative animate-in fade-in zoom-in-95 duration-250 flex flex-col max-h-[90vh]">
-            
-            <button 
-              onClick={() => setShowEditTaskModal(null)}
-              className="absolute right-6 top-6 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            
-            <div className="mb-6">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-marmot-orange/10 text-marmot-orange rounded-lg">
-                  <Edit className="w-5 h-5" />
-                </div>
-                <h2 className="text-2xl font-heading font-extrabold tracking-tight">Edit Details</h2>
-              </div>
-              <p className="text-xs text-muted-foreground mt-1.5">Modify properties of: {showEditTaskModal.title}</p>
-            </div>
-
-            {errorMsg && (
-              <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-xs font-semibold animate-in slide-in-from-top-2">
-                {errorMsg}
-              </div>
-            )}
-
-            <form onSubmit={handleUpdateTask} className="space-y-4 overflow-y-auto pr-1 -mr-1 scrollbar-thin">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Title <span className="text-destructive">*</span></label>
-                <input 
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-muted/40 border border-border focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all text-sm text-foreground" 
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description</label>
-                <textarea 
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm shadow-sm focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all min-h-[100px] resize-none text-foreground"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Priority</label>
-                  <div className="relative">
-                    <select
-                      value={priority}
-                      onChange={(e) => setPriority(e.target.value as "low" | "medium" | "high")}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none cursor-pointer text-foreground appearance-none"
-                    >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                    </select>
-                    <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Status</label>
-                  <div className="relative">
-                    <select
-                      value={status}
-                      onChange={(e) => setStatus(e.target.value as "todo" | "in_progress" | "done" | "blocked")}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none cursor-pointer text-foreground appearance-none"
-                    >
-                      <option value="todo">Todo</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="done">Completed</option>
-                      <option value="blocked">Blocked</option>
-                    </select>
-                    <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Deadline Date</label>
-                  <input 
-                    type="date"
-                    value={deadline}
-                    onChange={(e) => setDeadline(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-muted/40 border border-border text-sm focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none text-foreground appearance-none" 
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Assigned To</label>
-                  <div className="relative">
-                    <select
-                      value={assignedTo}
-                      onChange={(e) => setAssignedTo(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-muted/40 text-sm focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none cursor-pointer text-foreground appearance-none"
-                    >
-                      <option value="unassigned">Unassigned</option>
-                      {members.map(m => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
-                      ))}
-                    </select>
-                    <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Edit Media Section */}
-              <div className="space-y-3 pt-2">
-                {existingMedia.length > 0 && (
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Existing Media Attachments</label>
-                    <div className="flex flex-col gap-2 bg-muted/20 border border-border/80 p-3 rounded-2xl max-h-40 overflow-y-auto scrollbar-thin">
-                      {existingMedia.map((url, idx) => {
-                        const name = url.split("/").pop() || `Media ${idx + 1}`;
-                        const isImg = /\.(jpg|jpeg|png|gif|webp)$/i.test(url);
-                        return (
-                          <div key={idx} className="flex items-center justify-between gap-3 text-xs bg-card border border-border p-2 rounded-xl">
-                            <div className="flex items-center gap-2 truncate">
-                              {isImg ? (
-                                <Image src={url} alt={name} width={24} height={24} className="rounded object-cover border border-border shrink-0" unoptimized />
-                              ) : (
-                                <FolderGit2 className="w-4 h-4 text-marmot-orange" />
-                              )}
-                              <span className="truncate max-w-[200px] text-foreground font-semibold">{name.substring(name.indexOf("-") + 1)}</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setExistingMedia(prev => prev.filter((_, i) => i !== idx))}
-                              className="text-xs text-destructive hover:underline font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Delete
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Upload New Media Files</label>
-                  <input 
-                    type="file"
-                    multiple
-                    onChange={(e) => setNewMediaFiles(e.target.files)}
-                    className="w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-marmot-orange file:text-white hover:file:bg-marmot-orange/90 file:cursor-pointer border border-border bg-muted/20 p-2 rounded-xl focus:outline-none cursor-pointer" 
-                  />
-                </div>
-              </div>
-
-              <div className="pt-6 border-t border-border flex items-center justify-end gap-3 mt-4">
-                <button 
-                  type="button"
-                  onClick={() => setShowEditTaskModal(null)}
-                  className="px-5 py-2.5 rounded-xl border border-border text-sm font-semibold hover:bg-muted transition-colors cursor-pointer text-foreground"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-6 py-2.5 rounded-xl bg-marmot-orange hover:bg-marmot-orange/90 text-white font-bold text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    "Save Changes"
                   )}
                 </button>
               </div>

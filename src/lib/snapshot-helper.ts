@@ -75,10 +75,73 @@ export async function buildProjectSnapshot(projectId: string): Promise<any> {
       ui: {},
       databases: {},
       externalTools: [],
-      environments: {},
-      versions: [],
+      versions: {
+        v1: {
+          name: "",
+          description: "",
+          features: [
+            {
+              id: "",
+              name: "",
+              description: ""
+            }
+          ]
+        }
+      },
       codebase: {},
-      "project-manager": { versions: [] },
+      "project-manager": {
+        versions: [
+          {
+            versionId: "",
+            name: "",
+            phase: "",
+            milestones: [
+              {
+                id: "",
+                name: "",
+                description: "",
+                deadline: "",
+                status: "not-started",
+                progress: 0,
+                notes: "",
+                media: [],
+                tasks: [
+                  {
+                    id: "",
+                    name: "",
+                    description: "",
+                    deadline: "",
+                    assignTo: "",
+                    status: "not-started",
+                    progress: 0,
+                    priority: "high",
+                    estimatedHours: 0,
+                    dependencies: [],
+                    blockedBy: [],
+                    notes: "",
+                    media: [],
+                    subtasks: [
+                      {
+                        id: "",
+                        name: "",
+                        description: "",
+                        deadline: "",
+                        assignTo: "",
+                        status: "not-started",
+                        progress: 0,
+                        estimatedHours: 0,
+                        dependencies: [],
+                        media: [],
+                        notes: ""
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
       extensions: {}
     };
   }

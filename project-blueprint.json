@@ -26,7 +26,15 @@
         },
         "languages": "",
         "communication": [],
-        "description": ""
+        "description": "",
+        "tech-stack": {
+            "frontend-framework": "",
+            "backend-framework": "",
+            "database": "",
+            "orm": "",
+            "state-management": "",
+            "ui-framework": ""
+        }
     },
     "services": [
         {
@@ -94,19 +102,6 @@
             "rateLimit": ""
         }
     ],
-    "environments": {
-        "development": {
-            "backend": {
-                "domain": "",
-                "database": "",
-                "debug": false
-            },
-            "frontend": {
-                "domain": "",
-                "apiUrl": ""
-            }
-        }
-    },
     "versions": {
         "v1": {
             "name": "",
@@ -128,20 +123,36 @@
                 "root": {
                     "name": "",
                     "description": "",
+                    "type": "folder",
                     "children": [
                         {
                             "name": "",
                             "description": "",
-                            "files": [
+                            "type": "folder",
+                            "children": [
                                 {
                                     "name": "",
                                     "description": "",
+                                    "type": "file",
                                     "functions": [
                                         {
                                             "name": "",
-                                            "description": ""
+                                            "description": "",
+                                            "methods": []
                                         }
                                     ]
+                                }
+                            ]
+                        },
+                        {
+                            "name": "",
+                            "description": "",
+                            "type": "file",
+                            "function": [
+                                {
+                                    "name": "",
+                                    "description": "",
+                                    "methods": []
                                 }
                             ]
                         }
