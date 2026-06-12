@@ -119,7 +119,8 @@ async function executeToolCall(
   projectId: string,
   userId: string,
   name: string,
-  args: any
+  args: any,
+  skipSync = false
 ): Promise<{ success: boolean; message?: string; data?: any; error?: string }> {
   const supabaseAdmin = getAdminClient();
 
@@ -133,12 +134,14 @@ async function executeToolCall(
     .maybeSingle();
   const calculatedPhase = phaseRecord?.phase || "design";
 
-  // Build snapshot before the action
+  // Build snapshot before the action (only if sync is NOT skipped)
   let previousStateJson: any = null;
-  try {
-    previousStateJson = await buildProjectSnapshot(projectId);
-  } catch (err) {
-    console.error("Before snapshot build failed:", err);
+  if (!skipSync) {
+    try {
+      previousStateJson = await buildProjectSnapshot(projectId);
+    } catch (err) {
+      console.error("Before snapshot build failed:", err);
+    }
   }
 
   try {
@@ -176,7 +179,9 @@ async function executeToolCall(
           });
       }
 
-      await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Milestone "${title}" created via AI Agent`);
+      if (!skipSync) {
+        await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Milestone "${title}" created via AI Agent`);
+      }
       return { success: true, message: `Created milestone "${title}" with ID ${milestone.id}`, data: milestone };
     }
 
@@ -207,7 +212,9 @@ async function executeToolCall(
         return { success: false, error: insertError?.message || "Failed to create task" };
       }
 
-      await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Task "${title}" created via AI Agent`);
+      if (!skipSync) {
+        await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Task "${title}" created via AI Agent`);
+      }
       return { success: true, message: `Created task "${title}" with ID ${task.id} under milestone ${milestoneId}`, data: task };
     }
 
@@ -238,7 +245,9 @@ async function executeToolCall(
         return { success: false, error: insertError?.message || "Failed to create subtask" };
       }
 
-      await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Subtask "${title}" created via AI Agent`);
+      if (!skipSync) {
+        await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Subtask "${title}" created via AI Agent`);
+      }
       return { success: true, message: `Created subtask "${title}" with ID ${subtask.id} under task ${taskId}`, data: subtask };
     }
 
@@ -284,7 +293,9 @@ async function executeToolCall(
         }
       }
 
-      await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Item "${updatedItem.title}" edited via AI Agent`);
+      if (!skipSync) {
+        await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Item "${updatedItem.title}" edited via AI Agent`);
+      }
       return { success: true, message: `Successfully updated item "${updatedItem.title}"`, data: updatedItem };
     }
 
@@ -305,7 +316,9 @@ async function executeToolCall(
         return { success: false, error: deleteError.message };
       }
 
-      await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Item "${oldTask?.title || "Unknown"}" deleted via AI Agent`);
+      if (!skipSync) {
+        await syncSnapshotAndHistory(projectId, userId, previousStateJson, `Item "${oldTask?.title || "Unknown"}" deleted via AI Agent`);
+      }
       return { success: true, message: `Successfully deleted item "${oldTask?.title || "Unknown"}"` };
     }
   } catch (err: any) {
@@ -456,10 +469,66 @@ export async function runProjectAgent(
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const activeModel = process.env.OPENAI_MODEL || "gpt-4o";
 
+  // Fetch tasks to build tree structure (Milestones -> Tasks -> Subtasks)
+  let tasksTree: any[] = [];
+  try {
+    const { data: dbTasks } = await supabaseAdmin
+      .from("tasks")
+      .select("id, parent_task_id, title, description, status, priority, type, deadline, estimated_hours, position, phase")
+      .eq("project_id", projectId)
+      .order("position", { ascending: true });
+
+    if (dbTasks) {
+      const milestones = dbTasks.filter(t => t.type === "milestone");
+      const tasks = dbTasks.filter(t => t.type === "task");
+      const subtasks = dbTasks.filter(t => t.type === "subtask");
+
+      tasksTree = milestones.map(m => {
+        const mTasks = tasks.filter(t => t.parent_task_id === m.id).map(t => {
+          const tSubtasks = subtasks.filter(st => st.parent_task_id === t.id);
+          return {
+            id: t.id,
+            parent_task_id: t.parent_task_id,
+            title: t.title,
+            description: t.description,
+            status: t.status,
+            priority: t.priority,
+            type: t.type,
+            deadline: t.deadline,
+            estimated_hours: t.estimated_hours,
+            subtasks: tSubtasks.map(st => ({
+              id: st.id,
+              parent_task_id: st.parent_task_id,
+              title: st.title,
+              description: st.description,
+              status: st.status,
+              priority: st.priority,
+              type: st.type,
+              deadline: st.deadline,
+              estimated_hours: st.estimated_hours
+            }))
+          };
+        });
+        return {
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          status: m.status,
+          priority: m.priority,
+          type: m.type,
+          deadline: m.deadline,
+          tasks: mTasks
+        };
+      });
+    }
+  } catch (err) {
+    console.error("Failed to load db tasks for AI Agent context tree:", err);
+  }
+
   // Build the message history list
   let messages: any[] = [];
 
-  // Inject system prompt with snapshot & history
+  // Inject system prompt with snapshot & history & db tree
   const systemPrompt = `You are MarmotPM's Cooperative Project Manager AI Agent.
 You assist developers in managing and configuring their project milestones, tasks, and subtasks.
 
@@ -468,6 +537,9 @@ ${JSON.stringify(snapshot, null, 2)}
 
 LATEST PROJECT CHANGE HISTORY (CONTEXT):
 ${JSON.stringify(latestHistory, null, 2)}
+
+TASKS TREE STRUCTURE (DATABASE DEFINITIVE):
+${JSON.stringify(tasksTree, null, 2)}
 
 YOUR CAPABILITIES:
 1. You can answer general questions about the project, suggest tasks, databases, frontend architecture, sitemaps, etc.
@@ -478,10 +550,28 @@ YOUR CAPABILITIES:
    - "edit_task" (updates title, description, status, priority, deadline, dependencies, or assignee of any item)
    - "delete_task" (deletes an item by ID)
 
+AGENT DECISION FLOW:
+You must strictly follow this two-step process for every query:
+
+STEP 1: Differentiate between "Information Task" or "Action Task"
+- INFORMATION TASK: The user is asking a general question, seeking explanations, or requesting details (e.g., "what are the features?", "explain the database schema").
+  -> Action: Fetch all relevant information from the PROJECT BLUEPRINT SNAPSHOT and reply conversationally in beautiful, clear markdown. Do NOT generate or trigger any tool calls.
+- ACTION TASK: The user wants to modify, create, update, or delete roadmap items (milestones, tasks, subtasks).
+  -> Action: Proceed to STEP 2.
+
+STEP 2: Classify the action as "Specific Task Action" or "Multiple Tasks Action"
+- SPECIFIC TASK ACTION: The user wants to modify, create, or delete a single specific milestone, task, or subtask.
+  -> Action: Look up that specific item in the TASKS TREE STRUCTURE. Gather the relevant context, generate the solution/changes, and call the single corresponding tool.
+- MULTIPLE TASKS ACTION: The user wants to modify, create, or delete multiple milestones, tasks, or subtasks.
+  -> Action: Query all involved items from the TASKS TREE STRUCTURE. Generate the complete solution for all of them, and call the appropriate tools IN PARALLEL within the same assistant response (e.g. call edit_task multiple times) to update the database.
+
+TASK HIERARCHY RULES:
+- The hierarchy is strictly: Milestones (type='milestone', parent_task_id=null) -> Tasks (type='task', parent_task_id=milestone_id) -> Subtasks (type='subtask', parent_task_id=task_id).
+- Always ensure all parent-child relationships (parent_task_id) are correctly preserved and referenced in your tool arguments.
+
 IMPORTANT INSTRUCTIONS:
 - Ground your design and planning suggestions in the project snapshot architecture, stack, and features.
 - If the user asks to "create a milestone for X", "add a subtask to Y", "edit status of task Z to done", or "delete milestone W", you MUST trigger the corresponding tool.
-- MULTI-ITEM OPERATIONS: If the user request affects multiple tasks, subtasks, or milestones (for example, "complete all the architecture tasks and complete the milestone"), you MUST generate multiple tool calls in parallel (e.g., multiple edit_task tool calls) in the SAME assistant response. Do not execute them one by one across multiple chat turns.
 - All actions will be presented to the user for confirmation before they are executed.
 - Answer user queries in clear, beautiful, and technical markdown.`;
 
@@ -501,8 +591,25 @@ IMPORTANT INSTRUCTIONS:
   // 3. Handle confirmations or cancellations
   if (confirmedToolCalls && confirmedToolCalls.length > 0) {
     console.log("[AI Agent] User CONFIRMED actions count:", confirmedToolCalls.length);
+    
+    // Get initial state snapshot once before batch updates
+    let previousStateJson: any = null;
+    try {
+      previousStateJson = await buildProjectSnapshot(projectId);
+    } catch (err) {
+      console.error("Before batch snapshot build failed:", err);
+    }
+
+    const successfulSummaries: string[] = [];
+
     for (const action of confirmedToolCalls) {
-      const result = await executeToolCall(projectId, user.id, action.name, action.args);
+      // Execute database operations with skipSync = true to prevent redundant database/history queries
+      const result = await executeToolCall(projectId, user.id, action.name, action.args, true);
+      
+      if (result.success) {
+        successfulSummaries.push(result.message || `${action.name} executed`);
+      }
+
       messages.push({
         role: "tool",
         tool_call_id: action.id,
@@ -510,6 +617,13 @@ IMPORTANT INSTRUCTIONS:
         content: JSON.stringify(result)
       });
     }
+
+    // Perform a single project history & snapshot sync after all batch actions
+    if (successfulSummaries.length > 0) {
+      const finalSummary = `Bulk updates via AI Agent: ${successfulSummaries.join("; ")}`;
+      await syncSnapshotAndHistory(projectId, user.id, previousStateJson, finalSummary);
+    }
+
     revalidatePath(`/projects/${projectId}`);
   } else if (cancelledToolCalls && cancelledToolCalls.length > 0) {
     console.log("[AI Agent] User CANCELLED actions count:", cancelledToolCalls.length);
