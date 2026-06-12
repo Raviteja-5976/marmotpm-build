@@ -58,7 +58,8 @@ export async function createTaskAction(formData: FormData) {
     .limit(1)
     .maybeSingle();
 
-  const calculatedPhase = phaseRecord?.phase === "design" ? "design" : (phaseRecord?.phase === "build" ? "build" : "design");
+  const formPhase = formData.get("phase") as string;
+  const calculatedPhase = formPhase === "design" || formPhase === "build" ? formPhase : (phaseRecord?.phase || "design");
 
   // Insert task under the milestone (parent_task_id = milestoneId, type = 'task')
   let { data: task, error: insertError } = await supabaseAdmin
@@ -220,7 +221,8 @@ export async function createSubtaskAction(formData: FormData) {
     .limit(1)
     .maybeSingle();
 
-  const calculatedPhase = phaseRecord?.phase === "design" ? "design" : (phaseRecord?.phase === "build" ? "build" : "design");
+  const formPhase = formData.get("phase") as string;
+  const calculatedPhase = formPhase === "design" || formPhase === "build" ? formPhase : (phaseRecord?.phase || "design");
 
   // Insert subtask under the task (parent_task_id = taskId, type = 'subtask')
   let { data: subtask, error: insertError } = await supabaseAdmin
@@ -382,7 +384,8 @@ export async function updateTaskAction(formData: FormData) {
     .limit(1)
     .maybeSingle();
 
-  const calculatedPhase = phaseRecord?.phase === "design" ? "design" : (phaseRecord?.phase === "build" ? "build" : "design");
+  const formPhase = formData.get("phase") as string;
+  const calculatedPhase = formPhase === "design" || formPhase === "build" ? formPhase : (phaseRecord?.phase || "design");
 
   // Parse existing media URLs
   let finalMediaUrls: string[] = [];

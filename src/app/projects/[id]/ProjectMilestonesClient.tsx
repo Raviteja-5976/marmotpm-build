@@ -10,13 +10,14 @@ import {
   LayoutDashboard, Compass, Settings, ChevronRight, FolderGit2, 
   Bell, Activity, Plus, Calendar, Clock, AlertCircle, Trash2, Edit, 
   ArrowUpRight, X, Loader2, Sparkles, Network, ChevronDown, 
-  CheckSquare, ShieldCheck
+  CheckSquare, ShieldCheck, Bot, Send
 } from "lucide-react";
 import SidebarUser from "@/components/SidebarUser";
 import { createMilestoneAction, updateMilestoneAction, deleteMilestoneAction } from "@/app/actions/milestones";
 import { generateDesignTasksAction, generateRemainingDesignTasksAction, verifyDesignPhaseAction } from "@/app/actions/planner";
 import { parseDescription } from "@/lib/description-helper";
 import AiSpecAssistant from "@/components/AiSpecAssistant";
+import { runProjectAgent } from "@/app/actions/ai-agent";
 
 interface Project {
   id: string;
@@ -44,6 +45,7 @@ interface Milestone {
   estimated_hours: number | null;
   position: number | null;
   type: "milestone" | "task" | "subtask";
+  phase?: "design" | "build" | null;
   created_at: string | null;
   media: any;
 }
@@ -56,6 +58,7 @@ interface Task {
   description: string | null;
   status: string;
   priority: string;
+  phase?: "design" | "build" | null;
 }
 
 interface Dependency {
@@ -78,6 +81,7 @@ interface ClientProps {
   activities: ActivityLog[];
   displayName: string;
   isFreeTier: boolean;
+  currentPhase: string;
 }
 
 export default function ProjectMilestonesClient({
@@ -87,10 +91,218 @@ export default function ProjectMilestonesClient({
   dependencies,
   activities,
   displayName,
-  isFreeTier
+  isFreeTier,
+  currentPhase
 }: ClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+
+  // Phase switching state
+  const [activePhase, setActivePhase] = useState<"design" | "build">((currentPhase === "build" ? "build" : "design") as "design" | "build");
+
+  // Floating Chatbot States
+  const [showAgentChat, setShowAgentChat] = useState(false);
+  const [inputMessage, setInputMessage] = useState("");
+  const [isChatLoading, setIsChatLoading] = useState(false);
+  const [pendingToolCalls, setPendingToolCalls] = useState<any[] | null>(null);
+  const [chatMessages, setChatMessages] = useState<any[]>([
+    {
+      id: "welcome",
+      role: "assistant",
+      content: `Hello ${displayName}! I am your MarmotPM Project AI Agent. 🤖\n\nI have loaded your project snapshot and latest history log as context. I can help with anything regarding the project, including:\n\n• **Creating** milestones, tasks, or subtasks\n• **Editing** any existing items (title, priority, status, deadline, assignees)\n• **Deleting** any item\n• **Answering questions** or offering technical stack and architecture suggestions.\n\nAll CRUD actions will ask for your confirmation before executing. How can I help you today?`
+    }
+  ]);
+
+  const filteredMilestones = initialMilestones.filter(
+    (m) => (m.phase || "design") === activePhase
+  );
+
+  const handleSendMessage = async (text: string) => {
+    if (!text.trim()) return;
+    
+    const userMsg = {
+      id: Date.now().toString(),
+      role: "user",
+      content: text
+    };
+    
+    const updatedHistory = [...chatMessages, userMsg];
+    setChatMessages(updatedHistory);
+    setInputMessage("");
+    setIsChatLoading(true);
+    
+    try {
+      const apiHistory = updatedHistory.map(m => ({
+        role: m.role,
+        content: m.content,
+        name: m.name,
+        tool_calls: m.tool_calls,
+        tool_call_id: m.tool_call_id
+      }));
+      
+      const res = await runProjectAgent(project.id, apiHistory);
+      
+      if (res.error) {
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: `Error: ${res.error}`
+        }]);
+      } else if (res.status === "requires_confirmation" && res.toolCalls) {
+        setPendingToolCalls(res.toolCalls);
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: res.message || "I need your confirmation to proceed.",
+          toolCalls: res.toolCalls,
+          tool_calls: res.toolCalls.map((tc: any) => ({
+            id: tc.id,
+            type: "function",
+            function: {
+              name: tc.name,
+              arguments: JSON.stringify(tc.args)
+            }
+          }))
+        }]);
+      } else {
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: res.response || ""
+        }]);
+      }
+    } catch (err: any) {
+      setChatMessages(prev => [...prev, {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: `Error: ${err.message || "Something went wrong"}`
+      }]);
+    } finally {
+      setIsChatLoading(false);
+    }
+  };
+
+  const handleConfirmAction = async (toolCalls: any[]) => {
+    setIsChatLoading(true);
+    setPendingToolCalls(null);
+    
+    setChatMessages(prev => prev.map(m => m.toolCalls ? { ...m, toolCalls: undefined } : m));
+    
+    try {
+      const apiHistory = chatMessages.map(m => ({
+        role: m.role,
+        content: m.content,
+        name: m.name,
+        tool_calls: m.tool_calls,
+        tool_call_id: m.tool_call_id
+      }));
+      
+      const res = await runProjectAgent(project.id, apiHistory, toolCalls, undefined);
+      
+      if (res.error) {
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: `Error: ${res.error}`
+        }]);
+      } else if (res.status === "requires_confirmation" && res.toolCalls) {
+        setPendingToolCalls(res.toolCalls);
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: res.message || "I need another confirmation to proceed.",
+          toolCalls: res.toolCalls,
+          tool_calls: res.toolCalls.map((tc: any) => ({
+            id: tc.id,
+            type: "function",
+            function: {
+              name: tc.name,
+              arguments: JSON.stringify(tc.args)
+            }
+          }))
+        }]);
+      } else {
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: res.response || ""
+        }]);
+        startTransition(() => {
+          router.refresh();
+        });
+      }
+    } catch (err: any) {
+      setChatMessages(prev => [...prev, {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: `Error: ${err.message || "Something went wrong"}`
+      }]);
+    } finally {
+      setIsChatLoading(false);
+    }
+  };
+
+  const handleCancelAction = async (toolCalls: any[]) => {
+    setIsChatLoading(true);
+    setPendingToolCalls(null);
+    
+    setChatMessages(prev => prev.map(m => m.toolCalls ? { ...m, toolCalls: undefined } : m));
+    
+    try {
+      const apiHistory = chatMessages.map(m => ({
+        role: m.role,
+        content: m.content,
+        name: m.name,
+        tool_calls: m.tool_calls,
+        tool_call_id: m.tool_call_id
+      }));
+      
+      const res = await runProjectAgent(
+        project.id,
+        apiHistory,
+        undefined,
+        toolCalls.map(tc => ({ id: tc.id, name: tc.name }))
+      );
+      
+      if (res.error) {
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: `Error: ${res.error}`
+        }]);
+      } else if (res.status === "requires_confirmation" && res.toolCalls) {
+        setPendingToolCalls(res.toolCalls);
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: res.message || "I need your confirmation to proceed.",
+          toolCalls: res.toolCalls,
+          tool_calls: res.toolCalls.map((tc: any) => ({
+            id: tc.id,
+            type: "function",
+            function: {
+              name: tc.name,
+              arguments: JSON.stringify(tc.args)
+            }
+          }))
+        }]);
+      } else {
+        setChatMessages(prev => [...prev, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: res.response || ""
+        }]);
+      }
+    } catch (err: any) {
+      setChatMessages(prev => [...prev, {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: `Error: ${err.message || "Something went wrong"}`
+      }]);
+    } finally {
+      setIsChatLoading(false);
+    }
+  };
 
   // Drawer / Panel States
   const [showActivity, setShowActivity] = useState(false);
@@ -329,6 +541,7 @@ export default function ProjectMilestonesClient({
     formData.append("status", status);
     formData.append("deadline", deadline);
     formData.append("dependsOnTaskId", dependsOnTaskId);
+    formData.append("phase", activePhase);
     
     if (mediaFiles) {
       for (let i = 0; i < mediaFiles.length; i++) {
@@ -378,6 +591,7 @@ export default function ProjectMilestonesClient({
     formData.append("deadline", deadline);
     formData.append("dependsOnTaskId", dependsOnTaskId);
     formData.append("existingMedia", JSON.stringify(existingMedia));
+    formData.append("phase", showEditModal.phase || activePhase);
 
     if (newMediaFiles) {
       for (let i = 0; i < newMediaFiles.length; i++) {
@@ -427,16 +641,17 @@ export default function ProjectMilestonesClient({
 
   // Dynamic overall status calculation (percentage of milestones completed)
   const calculateOverallStatus = () => {
-    if (initialMilestones.length === 0) return 0;
-    const completedMilestones = initialMilestones.filter(m => m.status === "done");
-    return Math.round((completedMilestones.length / initialMilestones.length) * 100);
+    const phaseMilestones = initialMilestones.filter(m => (m.phase || "design") === activePhase);
+    if (phaseMilestones.length === 0) return 0;
+    const completedMilestones = phaseMilestones.filter(m => m.status === "done");
+    return Math.round((completedMilestones.length / phaseMilestones.length) * 100);
   };
 
   const overallProgress = calculateOverallStatus();
 
   // Check if Features milestone is 100% complete
   const featuresMilestone = initialMilestones.find(
-    m => m.title.toLowerCase() === "features"
+    m => m.title.toLowerCase() === "features" && (m.phase || "design") === "design"
   );
   const isFeaturesComplete = featuresMilestone 
     ? calculateMilestoneProgress(featuresMilestone) === 100 
@@ -444,10 +659,10 @@ export default function ProjectMilestonesClient({
 
   // Check if any remaining design phase milestones are already generated
   const hasRemainingMilestones = initialMilestones.some(
-    m => ["architecture", "database", "ui", "services", "external tools", "extensions"].includes(m.title.toLowerCase())
+    m => ["architecture", "database", "ui", "services", "external tools", "extensions"].includes(m.title.toLowerCase()) && (m.phase || "design") === "design"
   );
 
-  const showRemainingTasksPrompt = isFeaturesComplete && !hasRemainingMilestones;
+  const showRemainingTasksPrompt = isFeaturesComplete && !hasRemainingMilestones && activePhase === "design";
 
   // Map milestone dependency display name
   const getDependencyName = (milestoneId: string) => {
@@ -688,6 +903,32 @@ export default function ProjectMilestonesClient({
             </div>
           </div>
 
+          {/* Phase Selector Tabs */}
+          <div className="flex items-center gap-1.5 p-1 bg-card/60 backdrop-blur-md border border-border rounded-2xl w-fit shadow-sm z-10 relative">
+            <button
+              onClick={() => setActivePhase("design")}
+              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all duration-300 relative cursor-pointer ${
+                activePhase === "design"
+                  ? "bg-gradient-to-r from-marmot-orange to-amber-500 text-white shadow-md shadow-marmot-orange/20"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              Phase 1: Design Phase
+            </button>
+            <button
+              onClick={() => setActivePhase("build")}
+              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all duration-300 relative cursor-pointer ${
+                activePhase === "build"
+                  ? "bg-gradient-to-r from-marmot-orange to-amber-500 text-white shadow-md shadow-marmot-orange/20"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+              }`}
+            >
+              <FolderGit2 className="w-4 h-4" />
+              Phase 2: Build Phase
+            </button>
+          </div>
+
           {/* Global Error Message Alert */}
           {errorMsg && (
             <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-2xl text-xs font-semibold flex items-center gap-2.5 shadow-sm animate-in slide-in-from-top-2">
@@ -697,77 +938,97 @@ export default function ProjectMilestonesClient({
           )}
 
           {/* Milestones Listing */}
-          {initialMilestones.length === 0 ? (
-            /* Beautiful empty state with AI Agent Trigger */
-            <div className="flex flex-col gap-8 max-w-4xl mx-auto animate-in fade-in duration-300">
-              
-              {/* AI Agent Generator Glassmorphism Hero Banner */}
-              <div className="relative bg-card/45 backdrop-blur-lg border border-border rounded-3xl p-8 shadow-xl overflow-hidden flex flex-col md:flex-row gap-8 items-center">
-                <div className="absolute -top-16 -right-16 w-48 h-48 bg-gradient-to-br from-marmot-orange/30 to-marmot-teal/30 rounded-full blur-3xl opacity-50"></div>
-                <div className="absolute -bottom-16 -left-16 w-48 h-48 bg-gradient-to-br from-marmot-orange/30 to-amber-500/30 rounded-full blur-3xl opacity-50"></div>
+          {filteredMilestones.length === 0 ? (
+            activePhase === "design" ? (
+              /* Beautiful empty state with AI Agent Trigger */
+              <div className="flex flex-col gap-8 max-w-4xl mx-auto animate-in fade-in duration-300">
                 
-                <div className="flex-1 space-y-4 z-10 relative">
-                  <div className="inline-flex items-center gap-2 bg-marmot-orange/15 border border-marmot-orange/30 px-3 py-1 rounded-full text-xs font-bold text-marmot-orange tracking-wide uppercase">
-                    <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                    Agentic AI Planner Enabled
+                {/* AI Agent Generator Glassmorphism Hero Banner */}
+                <div className="relative bg-card/45 backdrop-blur-lg border border-border rounded-3xl p-8 shadow-xl overflow-hidden flex flex-col md:flex-row gap-8 items-center">
+                  <div className="absolute -top-16 -right-16 w-48 h-48 bg-gradient-to-br from-marmot-orange/30 to-marmot-teal/30 rounded-full blur-3xl opacity-50"></div>
+                  <div className="absolute -bottom-16 -left-16 w-48 h-48 bg-gradient-to-br from-marmot-orange/30 to-amber-500/30 rounded-full blur-3xl opacity-50"></div>
+                  
+                  <div className="flex-1 space-y-4 z-10 relative">
+                    <div className="inline-flex items-center gap-2 bg-marmot-orange/15 border border-marmot-orange/30 px-3 py-1 rounded-full text-xs font-bold text-marmot-orange tracking-wide uppercase">
+                      <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                      Agentic AI Planner Enabled
+                    </div>
+                    
+                    <h3 className="text-2xl md:text-3xl font-heading font-extrabold text-foreground tracking-tight">
+                      Generate Verified Milestones Tree via AI Agent
+                    </h3>
+                    
+                    <p className="text-muted-foreground text-sm leading-relaxed max-w-2xl">
+                      Let our multi-agent cooperative loop automatically outline all necessary design phase milestones, tasks, and subtasks tailored to your project.
+                      The AI **does not make choices for you**—it suggests recommendations and embeds prompt questions directly in task descriptions for you to answer.
+                    </p>
+
+                    <div className="bg-muted/30 border border-border/80 rounded-2xl p-4 text-xs space-y-2 text-muted-foreground max-w-2xl">
+                      <p className="font-extrabold text-foreground uppercase tracking-wider text-[10px]">🤖 Verified Cooperative Workflow:</p>
+                      <ul className="list-disc pl-4 space-y-1">
+                        <li>First milestone is strictly <strong className="text-foreground">Features</strong>, split into <strong className="text-foreground">Common & Core</strong> tasks.</li>
+                        <li>Critic Agent checks each step to ensure task quality and validation completeness.</li>
+                      </ul>
+                    </div>
                   </div>
-                  
-                  <h3 className="text-2xl md:text-3xl font-heading font-extrabold text-foreground tracking-tight">
-                    Generate Verified Milestones Tree via AI Agent
-                  </h3>
-                  
-                  <p className="text-muted-foreground text-sm leading-relaxed max-w-2xl">
-                    Let our multi-agent cooperative loop automatically outline all necessary design phase milestones, tasks, and subtasks tailored to your project.
-                    The AI **does not make choices for you**—it suggests recommendations and embeds prompt questions directly in task descriptions for you to answer.
+
+                  <div className="shrink-0 z-10 flex flex-col gap-3 w-full md:w-auto items-center justify-center">
+                    <button
+                      onClick={handleGenerateAITasks}
+                      className="w-full md:w-auto flex items-center justify-center gap-2 bg-marmot-orange hover:bg-marmot-orange/95 text-white px-6 py-4 rounded-xl shadow-lg hover:shadow-xl font-extrabold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer text-sm"
+                    >
+                      <Sparkles className="w-4 h-4 fill-white stroke-[2.5]" />
+                      Trigger AI Planner Agent
+                    </button>
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest text-center block">Powered by OpenAI</span>
+                  </div>
+                </div>
+
+                {/* Or Divider */}
+                <div className="flex items-center gap-4 text-muted-foreground font-extrabold text-xs uppercase tracking-widest justify-center">
+                  <div className="h-[1px] bg-border flex-1 max-w-[120px]"></div>
+                  <span>Or Create Manually</span>
+                  <div className="h-[1px] bg-border flex-1 max-w-[120px]"></div>
+                </div>
+
+                {/* Manual Milestone Empty State */}
+                <div className="bg-card/40 backdrop-blur-md border border-border rounded-3xl p-12 shadow-sm flex flex-col items-center justify-center text-center max-w-2xl mx-auto w-full">
+                  <div className="w-16 h-16 bg-muted/60 rounded-full flex items-center justify-center mb-4 border border-border">
+                    <Plus className="w-8 h-8 text-muted-foreground" />
+                  </div>
+                  <h4 className="text-lg font-heading font-extrabold text-foreground mb-1.5">Define milestones yourself</h4>
+                  <p className="text-muted-foreground text-xs max-w-sm mb-6 leading-relaxed">
+                    Start from scratch by manually declaring milestones, tasks, and dependencies.
                   </p>
-
-                  <div className="bg-muted/30 border border-border/80 rounded-2xl p-4 text-xs space-y-2 text-muted-foreground max-w-2xl">
-                    <p className="font-extrabold text-foreground uppercase tracking-wider text-[10px]">🤖 Verified Cooperative Workflow:</p>
-                    <ul className="list-disc pl-4 space-y-1">
-                      <li>First milestone is strictly <strong className="text-foreground">Features</strong>, split into <strong className="text-foreground">Common & Core</strong> tasks.</li>
-                      <li>Critic Agent checks each step to ensure task quality and validation completeness.</li>
-                    </ul>
-                  </div>
-                </div>
-
-                <div className="shrink-0 z-10 flex flex-col gap-3 w-full md:w-auto items-center justify-center">
-                  <button
-                    onClick={handleGenerateAITasks}
-                    className="w-full md:w-auto flex items-center justify-center gap-2 bg-marmot-orange hover:bg-marmot-orange/95 text-white px-6 py-4 rounded-xl shadow-lg hover:shadow-xl font-extrabold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer text-sm"
+                  <button 
+                    onClick={openAddModal}
+                    className="flex items-center gap-2 bg-card border border-border hover:bg-muted/50 text-foreground px-5 py-3 rounded-xl shadow-sm transition-all text-xs font-bold cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4 fill-white stroke-[2.5]" />
-                    Trigger AI Planner Agent
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    Add Manual Milestone
                   </button>
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest text-center block">Powered by OpenAI</span>
                 </div>
-              </div>
 
-              {/* Or Divider */}
-              <div className="flex items-center gap-4 text-muted-foreground font-extrabold text-xs uppercase tracking-widest justify-center">
-                <div className="h-[1px] bg-border flex-1 max-w-[120px]"></div>
-                <span>Or Create Manually</span>
-                <div className="h-[1px] bg-border flex-1 max-w-[120px]"></div>
               </div>
-
-              {/* Manual Milestone Empty State */}
-              <div className="bg-card/40 backdrop-blur-md border border-border rounded-3xl p-12 shadow-sm flex flex-col items-center justify-center text-center max-w-2xl mx-auto w-full">
+            ) : (
+              /* Build Phase Empty State */
+              <div className="bg-card/40 backdrop-blur-md border border-border rounded-3xl p-12 shadow-sm flex flex-col items-center justify-center text-center max-w-2xl mx-auto w-full animate-in fade-in duration-300">
                 <div className="w-16 h-16 bg-muted/60 rounded-full flex items-center justify-center mb-4 border border-border">
-                  <Plus className="w-8 h-8 text-muted-foreground" />
+                  <FolderGit2 className="w-8 h-8 text-muted-foreground" />
                 </div>
-                <h4 className="text-lg font-heading font-extrabold text-foreground mb-1.5">Define milestones yourself</h4>
+                <h4 className="text-lg font-heading font-extrabold text-foreground mb-1.5">No Build Phase Milestones Yet</h4>
                 <p className="text-muted-foreground text-xs max-w-sm mb-6 leading-relaxed">
-                  Start from scratch by manually declaring milestones, tasks, and dependencies.
+                  Once your design specifications are approved, you can start declaring build phase milestones and tracking software implementation!
                 </p>
                 <button 
                   onClick={openAddModal}
                   className="flex items-center gap-2 bg-card border border-border hover:bg-muted/50 text-foreground px-5 py-3 rounded-xl shadow-sm transition-all text-xs font-bold cursor-pointer"
                 >
                   <Plus className="w-4 h-4 stroke-[2.5]" />
-                  Add Manual Milestone
+                  Add Manual Build Milestone
                 </button>
               </div>
-
-            </div>
+            )
           ) : (
             /* Grid of Milestone Cards */
             <div className="grid grid-cols-1 gap-6">
@@ -803,7 +1064,7 @@ export default function ProjectMilestonesClient({
                 </div>
               )}
 
-              {initialMilestones.map((milestone) => {
+              {filteredMilestones.map((milestone) => {
                 const progress = calculateMilestoneProgress(milestone);
                 const depName = getDependencyName(milestone.id);
 
@@ -1594,6 +1855,159 @@ export default function ProjectMilestonesClient({
           </div>
         </div>
       )}
+
+      {/* 6. AI AGENT CHATBOT FLOATING CORNER BUTTON & CHAT DRAWER */}
+      <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-3 font-sans">
+        {/* Chat Drawer */}
+        <AnimatePresence>
+          {showAgentChat && (
+            <motion.div
+              initial={{ opacity: 0, y: 50, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 50, scale: 0.95 }}
+              transition={{ duration: 0.25, ease: "easeOut" }}
+              className="bg-card/95 backdrop-blur-md border border-border w-96 max-w-[90vw] h-[550px] rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+            >
+              {/* Header */}
+              <div className="bg-gradient-to-r from-marmot-orange to-amber-500 p-4 text-white flex items-center justify-between shadow-md shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-1 bg-white/10 rounded-lg">
+                    <Bot className="w-5 h-5 text-white" />
+                  </div>
+                  <div className="text-left">
+                    <h3 className="font-heading font-extrabold text-sm tracking-wide leading-tight">MarmotPM Project AI Agent</h3>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-white/80">Active Context</span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowAgentChat(false)}
+                  className="p-1 hover:bg-white/10 text-white rounded-lg transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Messages Area */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-thin bg-muted/20">
+                {chatMessages.map((msg) => {
+                  const isUser = msg.role === "user";
+                  return (
+                    <div key={msg.id} className={`flex flex-col ${isUser ? "items-end" : "items-start"} space-y-1`}>
+                      <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">
+                        {isUser ? "You" : "AI Agent"}
+                      </span>
+                      <div className={`p-3 rounded-2xl max-w-[85%] text-xs shadow-sm border ${
+                        isUser
+                          ? "bg-marmot-orange border-marmot-orange/30 text-white rounded-tr-none text-left"
+                          : "bg-card border-border text-foreground rounded-tl-none text-left"
+                      }`}>
+                        <div className="prose prose-sm dark:prose-invert max-w-none whitespace-pre-wrap leading-relaxed">
+                          {msg.content}
+                        </div>
+
+                         {/* Confirmation UI if tool calls are pending */}
+                        {msg.toolCalls && msg.toolCalls.length > 0 && (
+                          <div className="mt-4 p-3 bg-muted/60 border border-border/80 rounded-xl space-y-3">
+                            <div className="flex items-start gap-2">
+                              <AlertCircle className="w-4 h-4 text-marmot-orange shrink-0 mt-0.5" />
+                              <div className="space-y-2 flex-1">
+                                <p className="font-extrabold text-foreground text-[10px] uppercase tracking-wider text-left">
+                                  Action Confirmation Required ({msg.toolCalls.length} actions):
+                                </p>
+                                <div className="space-y-2 max-h-48 overflow-y-auto scrollbar-thin text-left">
+                                  {msg.toolCalls.map((tc: any, i: number) => (
+                                    <div key={i} className="border-b border-border/40 pb-2 mb-2 last:border-0 last:pb-0 last:mb-0">
+                                      <p className="text-[11px] text-muted-foreground font-semibold leading-normal">
+                                        Action #{i+1}: <strong className="text-foreground">{tc.name.replace("_", " ")}</strong>
+                                      </p>
+                                      <div className="bg-card/50 border border-border/60 p-1.5 rounded-lg font-mono text-[9px] text-muted-foreground max-h-24 overflow-y-auto scrollbar-thin">
+                                        {JSON.stringify(tc.args, null, 2)}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => handleConfirmAction(msg.toolCalls)}
+                                className="flex-1 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-all cursor-pointer shadow-sm"
+                              >
+                                Confirm All
+                              </button>
+                              <button
+                                onClick={() => handleCancelAction(msg.toolCalls)}
+                                className="flex-1 bg-card hover:bg-muted border border-border text-muted-foreground hover:text-foreground font-semibold py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-all cursor-pointer"
+                              >
+                                Reject All
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Loading indicator */}
+                {isChatLoading && (
+                  <div className="flex flex-col items-start space-y-1">
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">AI Agent</span>
+                    <div className="p-3 bg-card border border-border rounded-2xl rounded-tl-none shadow-sm flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-marmot-orange" />
+                      <span className="text-xs text-muted-foreground animate-pulse font-medium">Analyzing snapshot context...</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Chat Input */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendMessage(inputMessage);
+                }}
+                className="p-3 border-t border-border bg-card flex gap-2 items-center shrink-0"
+              >
+                <input
+                  type="text"
+                  value={inputMessage}
+                  onChange={(e) => setInputMessage(e.target.value)}
+                  disabled={isChatLoading || !!(pendingToolCalls && pendingToolCalls.length > 0)}
+                  placeholder={(pendingToolCalls && pendingToolCalls.length > 0) ? "Please confirm or reject pending actions..." : "Ask AI Agent regarding the project..."}
+                  className="flex-1 bg-muted/40 border border-border rounded-xl px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-marmot-orange focus-visible:border-marmot-orange outline-none transition-all placeholder-muted-foreground/60 text-foreground"
+                />
+                <button
+                  type="submit"
+                  disabled={isChatLoading || !!(pendingToolCalls && pendingToolCalls.length > 0) || !inputMessage.trim()}
+                  className="p-2 rounded-xl bg-marmot-orange hover:bg-marmot-orange/95 text-white disabled:opacity-50 transition-all cursor-pointer shadow-sm shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Floating Button */}
+        <button
+          onClick={() => setShowAgentChat(!showAgentChat)}
+          className="w-14 h-14 bg-gradient-to-r from-marmot-orange to-amber-500 hover:from-marmot-orange/90 hover:to-amber-500/90 text-white rounded-full flex items-center justify-center shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 relative group cursor-pointer border border-white/20"
+          title="Project AI Agent"
+        >
+          {showAgentChat ? (
+            <X className="w-6 h-6 stroke-[2.5]" />
+          ) : (
+            <div className="relative w-full h-full flex items-center justify-center">
+              <div className="absolute inset-0 bg-gradient-to-r from-marmot-orange to-amber-500 rounded-full blur-xs opacity-50 group-hover:opacity-75 transition-opacity"></div>
+              <Bot className="w-6 h-6 stroke-[2.5] relative z-10 animate-pulse" />
+            </div>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

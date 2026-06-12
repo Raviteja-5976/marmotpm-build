@@ -101,6 +101,17 @@ export default async function ProjectDetailPage({ params }: PageProps) {
 
   const activities = historyData || [];
 
+  // 7. Fetch current project phase
+  const { data: phaseRecord } = await supabaseAdmin
+    .from("phase")
+    .select("phase")
+    .eq("projectid", projectId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const currentPhase = phaseRecord?.phase || "design";
+
   return (
     <ProjectMilestonesClient
       project={project}
@@ -110,6 +121,7 @@ export default async function ProjectDetailPage({ params }: PageProps) {
       activities={activities}
       displayName={displayName}
       isFreeTier={isFreeTier}
+      currentPhase={currentPhase}
     />
   );
 }

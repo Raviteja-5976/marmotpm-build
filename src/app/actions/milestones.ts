@@ -57,7 +57,8 @@ export async function createMilestoneAction(formData: FormData) {
     .limit(1)
     .maybeSingle();
 
-  const calculatedPhase = phaseRecord?.phase === "design" ? "design" : (phaseRecord?.phase === "build" ? "build" : "design");
+  const formPhase = formData.get("phase") as string;
+  const calculatedPhase = formPhase === "design" || formPhase === "build" ? formPhase : (phaseRecord?.phase || "design");
 
   // Insert milestone as a task of type 'milestone'
   let { data: milestone, error: insertError } = await supabaseAdmin
@@ -230,7 +231,8 @@ export async function updateMilestoneAction(formData: FormData) {
     .limit(1)
     .maybeSingle();
 
-  const calculatedPhase = phaseRecord?.phase === "design" ? "design" : (phaseRecord?.phase === "build" ? "build" : "design");
+  const formPhase = formData.get("phase") as string;
+  const calculatedPhase = formPhase === "design" || formPhase === "build" ? formPhase : (phaseRecord?.phase || "design");
 
   // Parse existing media URLs
   let finalMediaUrls: string[] = [];
